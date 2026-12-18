@@ -1,7 +1,7 @@
-// Crisp 60fps Canvas 2D Geometry-Wars Vector Neon Renderer.
-// Renders reactive spring grid, arena walls, shootable Prisms, Override Beacons,
-// 12 geometric enemy silhouettes, 3 multi-phase Act Bosses, procedural mutating
-// Big Gun ship attachments matching Slots 1-6, and off-screen threat chevrons.
+// Crisp 60fps Canvas 2D Geometry-Wars Vector Neon Renderer (v2.0).
+// Renders reactive spring grid, 0.65s wireframe enemy warp-ins, Overloadable
+// Pylon fences, Holo-Clones, Rail tracer beams, Prism Warden sweeping lasers,
+// Graviton Loom Twin Cores, Omnigon Core Fortress shield, and mutating Big Guns.
 
 import { getItemDef } from './catalog.js';
 
@@ -48,18 +48,15 @@ export class ArenaRenderer {
         ctx.save();
         ctx.scale(this.dpr, this.dpr);
 
-        // Obsidian deep space background
         ctx.fillStyle = fever ? '#12100a' : '#060a10';
         ctx.fillRect(0, 0, w, h);
 
-        // Compute responsive camera framing (fits cleanly in testRange or tracks player smoothly in combat)
         if (sim.testRange) {
             this.scale = Math.min(w / sim.w, h / sim.h) * 0.96;
             this.camX = sim.w * 0.5;
             this.camY = sim.h * 0.5;
         } else {
             const fitScale = Math.min(w / sim.w, h / sim.h);
-            // Mobile portrait zooms in gently so ship & enemies feel tactile and crisp!
             const minReadable = Math.min(w, h) < 520 ? Math.max(fitScale * 1.38, 0.52) : Math.max(fitScale * 0.96, 0.72);
             this.scale = minReadable;
             const targetX = sim.player.x + Math.cos(sim.player.angle) * 42;
@@ -72,7 +69,6 @@ export class ArenaRenderer {
             this.camY += (clampedY - this.camY) * 0.16;
         }
 
-        // Trauma-squared screen shake
         const shake = sim.fx.trauma * sim.fx.trauma * 15 * sim.shakeScale;
         const sx = (Math.random() - 0.5) * 2 * shake;
         const sy = (Math.random() - 0.5) * 2 * shake;
@@ -81,39 +77,29 @@ export class ArenaRenderer {
         ctx.scale(this.scale, this.scale);
         ctx.translate(-this.camX, -this.camY);
 
-        // 1. Reactive Spring-Mesh Grid
         sim.grid.draw(ctx, fever);
-
-        // 2. Arena Neon Walls (flash on ricochet!)
         this._drawWalls(ctx, sim, fever);
-
-        // 3. Override Beacon & Shootable Prisms
         this._drawBeacon(ctx, sim);
         this._drawPrisms(ctx, sim);
-
-        // 4. Conduit Laser Tethers & Singularity Vortices
         this._drawTethersAndVortices(ctx, sim);
-
-        // 5. Geoms
         this._drawGeoms(ctx, sim);
 
-        // 6. Enemies & Boss
+        // Enemies & Boss (with Prism Warden sweeping beams!)
         for (const e of sim.enemies) this._drawEnemy(ctx, e, sim.time);
         if (sim.boss && sim.boss.hp > 0) this._drawBoss(ctx, sim.boss, sim.time);
 
-        // 7. Player Gunship with Procedural Mutating Big Gun Assembly
+        // Manta Holo-Clones & Player Gunship
+        this._drawClones(ctx, sim);
         this._drawPlayer(ctx, sim);
 
-        // 8. Projectiles (Player vs. Enemy strict contrast)
+        // Lingering Rail Tracers + Bullets
+        this._drawTracers(ctx, sim);
         this._drawBullets(ctx, sim);
         this._drawEnemyBullets(ctx, sim);
 
-        // 9. Particles, Shockwaves, Lightning & Floating Damage Numbers
         sim.fx.draw(ctx);
-
         ctx.restore();
 
-        // 10. Screen-space overlays: Off-Screen Threat Chevrons & Impact Flash
         ctx.save();
         ctx.scale(this.dpr, this.dpr);
         if (!sim.testRange) this._drawOffscreenChevrons(ctx, sim, w, h);
@@ -146,26 +132,16 @@ export class ArenaRenderer {
         ctx.save();
         const pct = Math.min(1, b.progress / b.required);
         ctx.fillStyle = 'rgba(255, 209, 71, 0.08)';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = 'rgba(255, 209, 71, 0.45)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
         if (pct > 0) {
-            ctx.strokeStyle = '#ffd147';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.arc(b.x, b.y, b.r, -Math.PI * 0.5, -Math.PI * 0.5 + pct * Math.PI * 2);
-            ctx.stroke();
+            ctx.strokeStyle = '#ffd147'; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(b.x, b.y, b.r, -Math.PI * 0.5, -Math.PI * 0.5 + pct * Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = '#ffd147';
-        ctx.font = '800 12px Outfit, sans-serif';
-        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffd147'; ctx.font = '800 12px Outfit, sans-serif'; ctx.textAlign = 'center';
         ctx.fillText('CAPTURE', b.x, b.y + 4);
         ctx.restore();
     }
@@ -174,9 +150,17 @@ export class ArenaRenderer {
         for (const pr of sim.prisms) {
             ctx.save();
             ctx.translate(pr.x, pr.y);
+            // Subtle outer refract hint ring when ready
+            if (pr.cd <= 0) {
+                ctx.strokeStyle = 'rgba(82, 255, 184, 0.25)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(0, 0, pr.r + 9 + Math.sin(sim.time * 4) * 2, 0, Math.PI * 2);
+                ctx.stroke();
+            }
             ctx.rotate(sim.time * 0.9);
             const r = pr.r * (1 + pr.pulse * 0.35);
-            ctx.fillStyle = pr.cd > 0 ? 'rgba(82, 255, 184, 0.08)' : 'rgba(82, 255, 184, 0.22)';
+            ctx.fillStyle = pr.cd > 0 ? 'rgba(82, 255, 184, 0.08)' : 'rgba(82, 255, 184, 0.24)';
             ctx.strokeStyle = pr.color;
             ctx.lineWidth = 2.4;
             ctx.beginPath();
@@ -186,8 +170,7 @@ export class ArenaRenderer {
                 else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
             }
             ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
+            ctx.fill(); ctx.stroke();
             ctx.restore();
         }
     }
@@ -195,66 +178,71 @@ export class ArenaRenderer {
     _drawTethersAndVortices(ctx, sim) {
         ctx.save();
         if (sim.tethers && sim.tethers.length) {
-            ctx.strokeStyle = '#ffe84d';
-            ctx.lineWidth = 3.5;
-            ctx.shadowColor = '#ffe84d';
-            ctx.shadowBlur = 10;
             for (const t of sim.tethers) {
+                ctx.strokeStyle = t.friendly ? '#57f2ff' : '#ffe84d';
+                ctx.lineWidth = t.friendly ? 5 : 3.8;
+                ctx.shadowColor = ctx.strokeStyle;
+                ctx.shadowBlur = 12;
                 ctx.beginPath();
                 ctx.moveTo(t.x1, t.y1);
                 ctx.lineTo(t.x2, t.y2);
                 ctx.stroke();
             }
         }
+        ctx.shadowBlur = 0;
         for (const v of sim.vortices) {
             const pct = Math.max(0.1, v.life / v.maxLife);
-            ctx.strokeStyle = v.color;
-            ctx.lineWidth = 2.5;
-            ctx.globalAlpha = 0.55;
-            ctx.beginPath();
-            ctx.arc(v.x, v.y, v.r * pct, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.fillStyle = 'rgba(217, 107, 255, 0.14)';
-            ctx.fill();
+            ctx.strokeStyle = v.color; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.55;
+            ctx.beginPath(); ctx.arc(v.x, v.y, v.r * pct, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = 'rgba(217, 107, 255, 0.14)'; ctx.fill();
         }
         ctx.restore();
     }
 
     _drawGeoms(ctx, sim) {
         ctx.save();
-        ctx.strokeStyle = '#52ffb8';
-        ctx.fillStyle = '#c8ffe6';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#52ffb8'; ctx.fillStyle = '#c8ffe6'; ctx.lineWidth = 1.5;
         for (const g of sim.geoms) {
             ctx.globalAlpha = Math.min(1, g.life / 1.5);
             ctx.beginPath();
-            ctx.moveTo(g.x, g.y - 5);
-            ctx.lineTo(g.x + 4, g.y);
-            ctx.lineTo(g.x, g.y + 5);
-            ctx.lineTo(g.x - 4, g.y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
+            ctx.moveTo(g.x, g.y - 5); ctx.lineTo(g.x + 4, g.y);
+            ctx.lineTo(g.x, g.y + 5); ctx.lineTo(g.x - 4, g.y);
+            ctx.closePath(); ctx.fill(); ctx.stroke();
         }
         ctx.restore();
+    }
+
+    _drawClones(ctx, sim) {
+        for (const cl of sim.clones || []) {
+            ctx.save();
+            ctx.translate(cl.x, cl.y);
+            ctx.rotate(cl.angle);
+            ctx.globalAlpha = Math.min(0.85, cl.life / cl.maxLife + 0.25);
+            ctx.strokeStyle = cl.color;
+            ctx.fillStyle = 'rgba(192, 107, 255, 0.22)';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(16, 0); ctx.lineTo(-11, -11); ctx.lineTo(-6, 0); ctx.lineTo(-11, 11);
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+            ctx.restore();
+        }
     }
 
     _drawPlayer(ctx, sim) {
         const p = sim.player;
         const fever = p.feverTimer > 0;
         const slots = sim.slots || [];
+        const surfing = (sim.compiled?.chips?.newtonian_thruster || 0) > 0 && p.recoilSpeed > 220;
 
-        // Dash afterimages
         for (const img of p.afterimages) {
             ctx.save();
-            ctx.translate(img.x, img.y);
-            ctx.rotate(img.angle);
-            ctx.globalAlpha = (img.life / 0.22) * 0.4;
-            ctx.strokeStyle = p.color;
+            ctx.translate(img.x, img.y); ctx.rotate(img.angle);
+            ctx.globalAlpha = (img.life / 0.22) * 0.42;
+            ctx.strokeStyle = surfing ? '#ff9d3b' : p.color;
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(16, 0); ctx.lineTo(-12, -11); ctx.lineTo(-7, 0); ctx.lineTo(-12, 11); ctx.closePath();
-            ctx.stroke();
+            ctx.moveTo(16, 0); ctx.lineTo(-12, -11); ctx.lineTo(-7, 0); ctx.lineTo(-12, 11);
+            ctx.closePath(); ctx.stroke();
             ctx.restore();
         }
 
@@ -262,18 +250,20 @@ export class ArenaRenderer {
         ctx.translate(p.x, p.y);
         if (p.invuln > 0 && Math.floor(p.invuln * 22) % 2 === 0) ctx.globalAlpha = 0.45;
 
-        // Kinetic Shield halo
-        if (p.shield > 0) {
+        // Kinetic Shield halo (or flaming Recoil-Surfing Ram halo!)
+        if (surfing) {
+            ctx.strokeStyle = '#ff9d3b';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.stroke();
+        } else if (p.shield > 0) {
             ctx.strokeStyle = fever ? '#ffd147' : 'rgba(87, 242, 255, 0.55)';
             ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(0, 0, 22, 0, Math.PI * 2);
-            ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.stroke();
         }
 
         ctx.rotate(p.angle);
 
-        // --- PROCEDURAL MUTATING BIG GUN ATTACHMENTS (Slots 1-6!) ---
+        // Procedural Mutating Big Gun Attachments (Slots 1-6)
         const filledCount = slots.filter(Boolean).length;
         const caliberTier = sim.compiled?.caliber.tier || 1;
         for (let i = 0; i < slots.length; i++) {
@@ -282,28 +272,21 @@ export class ArenaRenderer {
             const def = getItemDef(s.id);
             if (!def) continue;
             ctx.strokeStyle = def.color;
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 2.2;
             if (def.kind === 'weapon') {
                 const side = i % 2 === 0 ? -1 : 1;
                 const yOff = (Math.floor(i / 2) + 1) * 5 * side;
                 const len = 16 + caliberTier * 2.5 + (s.tier || 1) * 3;
-                ctx.beginPath();
-                ctx.moveTo(2, yOff);
-                ctx.lineTo(len, yOff * 0.72);
-                ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(2, yOff); ctx.lineTo(len, yOff * 0.72); ctx.stroke();
             } else {
-                // Modifier wings / prism rings / coils
                 const wing = 11 + i * 1.8;
                 ctx.beginPath();
-                ctx.moveTo(-4, -wing);
-                ctx.lineTo(5, -wing * 0.6);
-                ctx.moveTo(-4, wing);
-                ctx.lineTo(5, wing * 0.6);
+                ctx.moveTo(-4, -wing); ctx.lineTo(5, -wing * 0.6);
+                ctx.moveTo(-4, wing); ctx.lineTo(5, wing * 0.6);
                 ctx.stroke();
             }
         }
 
-        // Main vector ship hull
         ctx.fillStyle = '#0c1622';
         ctx.strokeStyle = fever ? '#ffd147' : p.color;
         ctx.lineWidth = 2.6;
@@ -311,24 +294,33 @@ export class ArenaRenderer {
         ctx.shadowBlur = fever ? 16 : 9;
         ctx.beginPath();
         ctx.moveTo(17 + Math.min(8, filledCount), 0);
-        ctx.lineTo(-12, -12);
-        ctx.lineTo(-7, 0);
-        ctx.lineTo(-12, 12);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        ctx.lineTo(-12, -12); ctx.lineTo(-7, 0); ctx.lineTo(-12, 12);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
 
-        // Crisp glowing hurtbox core
         ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
     }
 
     _drawEnemy(ctx, e, time) {
         ctx.save();
-        // Sniper laser telegraph!
+
+        // 0.65s Geometry Wars Wireframe Materialization Warp-In!
+        if (e.warpTimer > 0) {
+            const pct = 1 - e.warpTimer / 0.65;
+            ctx.translate(e.x, e.y);
+            ctx.rotate(e.angle);
+            ctx.globalAlpha = 0.25 + pct * 0.6;
+            ctx.strokeStyle = e.color;
+            ctx.lineWidth = 1.8;
+            const wr = e.radius * (1.7 - pct * 0.7);
+            ctx.strokeRect(-wr * 0.75, -wr * 0.75, wr * 1.5, wr * 1.5);
+            ctx.beginPath(); ctx.arc(0, 0, wr * 0.5, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+            return;
+        }
+
+        // Sniper laser telegraph
         if (e.type === 'sniper' && e.telegraph > 0) {
             ctx.strokeStyle = `rgba(255, 64, 102, ${0.35 + (1 - e.telegraph) * 0.65})`;
             ctx.lineWidth = 1.6;
@@ -341,8 +333,8 @@ export class ArenaRenderer {
         }
 
         ctx.translate(e.x, e.y);
-        // Directional Aegis shield arc
-        if (e.type === 'aegis' || e.shieldedByAegis) {
+        // Directional Aegis shield arc (Aegis Hex, aura, or Aegis Pact curse!)
+        if (e.type === 'aegis' || e.shieldedByAegis || e.innateShield) {
             ctx.strokeStyle = '#4c9eff';
             ctx.lineWidth = 3.5;
             ctx.beginPath();
@@ -353,14 +345,19 @@ export class ArenaRenderer {
         ctx.rotate(e.angle);
         const r = e.radius;
         ctx.fillStyle = e.hitFlash > 0.2 ? '#ffffff' : 'rgba(10, 14, 22, 0.85)';
-        ctx.strokeStyle = e.hitFlash > 0.2 ? '#ffffff' : e.color;
+        ctx.strokeStyle = e.hitFlash > 0.2 ? '#ffffff' : (e.overloaded > 0 ? '#57f2ff' : e.color);
         ctx.lineWidth = e.elite ? 3.2 : 2.2;
 
         ctx.beginPath();
         if (e.shape === 'diamond') {
             ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath();
-        } else if (e.shape === 'chevron' || e.shape === 'kite') {
-            ctx.moveTo(r * 1.15, 0); ctx.lineTo(-r, -r * 0.85); ctx.lineTo(-r * 0.45, 0); ctx.lineTo(-r, r * 0.85); ctx.closePath();
+        } else if (e.shape === 'chevron' || e.shape === 'kite' || e.shape === 'flanker') {
+            ctx.moveTo(r * 1.25, 0); ctx.lineTo(-r, -r * 0.9); ctx.lineTo(-r * 0.35, 0); ctx.lineTo(-r, r * 0.9); ctx.closePath();
+        } else if (e.shape === 'gate') {
+            // Curtain Gate: wide twin-pillar diamond gate
+            ctx.moveTo(r * 0.8, -r); ctx.lineTo(r * 0.8, r);
+            ctx.moveTo(-r * 0.8, -r); ctx.lineTo(-r * 0.8, r);
+            ctx.rect(-r * 0.5, -r * 0.5, r, r);
         } else if (e.shape === 'square' || e.shape === 'cube') {
             ctx.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
         } else if (e.shape === 'triangle' || e.shape === 'pylon' || e.shape === 'mite') {
@@ -373,8 +370,7 @@ export class ArenaRenderer {
         } else if (e.shape === 'pinwheel') {
             for (let k = 0; k < 4; k++) {
                 const a = (k / 4) * Math.PI * 2;
-                ctx.moveTo(0, 0);
-                ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
                 ctx.lineTo(Math.cos(a + 0.5) * r * 0.6, Math.sin(a + 0.5) * r * 0.6);
             }
         } else {
@@ -386,10 +382,8 @@ export class ArenaRenderer {
             }
             ctx.closePath();
         }
-        ctx.fill();
-        ctx.stroke();
+        ctx.fill(); ctx.stroke();
 
-        // HP bar on damaged elites / heavy units
         if (!e.dummy && e.hp < e.maxHp && (e.elite || e.maxHp >= 75)) {
             ctx.rotate(-e.angle);
             const bw = r * 1.9;
@@ -402,17 +396,65 @@ export class ArenaRenderer {
     }
 
     _drawBoss(ctx, b, time) {
+        // Act 1 Prism Warden Sweeping Facet Lasers!
+        if (b.id === 'prism_warden' && b.facets && (b.laserState === 'charge' || b.laserState === 'fire')) {
+            ctx.save();
+            for (const f of b.facets) {
+                if (!f.alive) continue;
+                const a = b.laserAngle + ((f.idx + 0.5) / 6) * Math.PI * 2;
+                const ex = b.x + Math.cos(a) * 900;
+                const ey = b.y + Math.sin(a) * 900;
+                if (b.laserState === 'charge') {
+                    ctx.strokeStyle = 'rgba(255, 209, 71, 0.45)';
+                    ctx.lineWidth = 2; ctx.setLineDash([10, 8]);
+                    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(ex, ey); ctx.stroke();
+                    ctx.setLineDash([]);
+                } else {
+                    ctx.strokeStyle = '#ff4a68';
+                    ctx.lineWidth = 10; ctx.shadowColor = '#ff4a68'; ctx.shadowBlur = 16;
+                    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(ex, ey); ctx.stroke();
+                    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.shadowBlur = 0;
+                    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(ex, ey); ctx.stroke();
+                }
+            }
+            ctx.restore();
+        }
+
+        // Act 2 Graviton Loom Phase 2: Twin Orbiting Cores!
+        if (b.id === 'graviton_loom' && b.splitActive && b.twinA && b.twinB) {
+            for (const core of [b.twinA, b.twinB]) {
+                ctx.save();
+                ctx.translate(core.x, core.y);
+                ctx.rotate(b.angle * 1.5);
+                ctx.strokeStyle = b.hitFlash > 0.2 ? '#ffffff' : b.color;
+                ctx.fillStyle = 'rgba(18, 10, 32, 0.9)';
+                ctx.lineWidth = 4; ctx.shadowColor = b.color; ctx.shadowBlur = 16;
+                ctx.beginPath();
+                for (let k = 0; k < 8; k++) {
+                    const a = (k / 8) * Math.PI * 2;
+                    if (k === 0) ctx.moveTo(Math.cos(a) * core.radius, Math.sin(a) * core.radius);
+                    else ctx.lineTo(Math.cos(a) * core.radius, Math.sin(a) * core.radius);
+                }
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+                ctx.fillStyle = '#ff527a';
+                ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
+            return;
+        }
+
         ctx.save();
         ctx.translate(b.x, b.y);
+        if (b.phaseInvuln > 0) {
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(0, 0, b.radius + 18, 0, Math.PI * 2); ctx.stroke();
+        }
         ctx.rotate(b.angle);
         const sides = b.id === 'prism_warden' ? 6 : b.id === 'graviton_loom' ? 8 : 12;
 
-        // Outer neon aura
         ctx.strokeStyle = b.hitFlash > 0.2 ? '#ffffff' : b.color;
         ctx.fillStyle = 'rgba(14, 12, 26, 0.9)';
-        ctx.lineWidth = 4;
-        ctx.shadowColor = b.color;
-        ctx.shadowBlur = 18;
+        ctx.lineWidth = 4; ctx.shadowColor = b.color; ctx.shadowBlur = 18;
         ctx.beginPath();
         for (let k = 0; k < sides; k++) {
             const a = (k / sides) * Math.PI * 2;
@@ -420,9 +462,7 @@ export class ArenaRenderer {
             if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
             else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
         }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        ctx.closePath(); ctx.fill(); ctx.stroke();
 
         // Prism Warden destructible armored facets
         if (b.facets) {
@@ -431,19 +471,32 @@ export class ArenaRenderer {
                 if (!f.alive) continue;
                 const a1 = (f.idx / 6) * Math.PI * 2;
                 const a2 = ((f.idx + 1) / 6) * Math.PI * 2;
-                ctx.strokeStyle = '#ffd147';
-                ctx.lineWidth = 6;
-                ctx.beginPath();
-                ctx.arc(0, 0, b.radius + 7, a1 + 0.08, a2 - 0.08);
-                ctx.stroke();
+                ctx.strokeStyle = '#ffd147'; ctx.lineWidth = 6;
+                ctx.beginPath(); ctx.arc(0, 0, b.radius + 7, a1 + 0.08, a2 - 0.08); ctx.stroke();
             }
         }
+        // Omnigon Core Fortress Shield Arc
+        if (b.id === 'omnigon_core' && b.formIndex === 0) {
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = '#4c9eff'; ctx.lineWidth = 7;
+            ctx.beginPath(); ctx.arc(0, 0, b.radius + 11, -1.4, 1.4); ctx.stroke();
+        }
 
-        // Inner pulsing core
         ctx.fillStyle = b.phase >= 2 ? '#ff527a' : '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, 0, 14 + Math.sin(time * 7) * 3, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, 14 + Math.sin(time * 7) * 3, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+    }
+
+    _drawTracers(ctx, sim) {
+        if (!sim.tracers || !sim.tracers.length) return;
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const tr of sim.tracers) {
+            ctx.globalAlpha = Math.max(0, (tr.life / tr.maxLife) * 0.65);
+            ctx.strokeStyle = tr.color;
+            ctx.lineWidth = tr.width;
+            ctx.beginPath(); ctx.moveTo(tr.x1, tr.y1); ctx.lineTo(tr.x2, tr.y2); ctx.stroke();
+        }
         ctx.restore();
     }
 
@@ -462,46 +515,33 @@ export class ArenaRenderer {
                 ctx.stroke();
             } else if (b.ch.pattern === 'saw') {
                 ctx.save();
-                ctx.translate(b.x, b.y);
-                ctx.rotate(sim.time * 18);
-                ctx.strokeStyle = b.color;
-                ctx.fillStyle = '#fff5b8';
-                ctx.lineWidth = 2;
+                ctx.translate(b.x, b.y); ctx.rotate(sim.time * 18);
+                ctx.strokeStyle = b.color; ctx.fillStyle = '#fff5b8'; ctx.lineWidth = 2;
                 ctx.beginPath();
                 for (let k = 0; k < 6; k++) {
                     const a = (k / 6) * Math.PI * 2;
                     ctx.lineTo(Math.cos(a) * b.size, Math.sin(a) * b.size);
                     ctx.lineTo(Math.cos(a + 0.45) * b.size * 0.55, Math.sin(a + 0.45) * b.size * 0.55);
                 }
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke();
+                ctx.closePath(); ctx.fill(); ctx.stroke();
                 ctx.restore();
             } else {
                 ctx.fillStyle = b.color;
-                ctx.beginPath();
-                ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2); ctx.fill();
                 ctx.fillStyle = '#ffffff';
-                ctx.beginPath();
-                ctx.arc(b.x, b.y, b.size * 0.45, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.beginPath(); ctx.arc(b.x, b.y, b.size * 0.45, 0, Math.PI * 2); ctx.fill();
             }
         }
         ctx.restore();
     }
 
     _drawEnemyBullets(ctx, sim) {
-        // Strict visual clarity: sharp crimson/magenta outline + dark inner core so enemy shots pop!
         ctx.save();
         for (const eb of sim.enemyBullets) {
             ctx.fillStyle = '#14040a';
             ctx.strokeStyle = eb.color;
             ctx.lineWidth = 2.8;
-            ctx.beginPath();
-            ctx.arc(eb.x, eb.y, eb.r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
+            ctx.beginPath(); ctx.arc(eb.x, eb.y, eb.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         }
         ctx.restore();
     }
@@ -510,7 +550,7 @@ export class ArenaRenderer {
         const targets = [];
         if (sim.boss && sim.boss.hp > 0) targets.push({ x: sim.boss.x, y: sim.boss.y, color: '#ff527a' });
         for (const e of sim.enemies) {
-            if (e.elite || e.type === 'sniper' || e.type === 'spinner') {
+            if (e.warpTimer <= 0 && (e.elite || e.type === 'sniper' || e.type === 'curtain' || e.type === 'spinner')) {
                 targets.push({ x: e.x, y: e.y, color: e.color });
             }
         }
@@ -524,12 +564,11 @@ export class ArenaRenderer {
             const cx = Math.max(18, Math.min(w - 18, sx));
             const cy = Math.max(66, Math.min(h - 24, sy));
             ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(ang);
+            ctx.translate(cx, cy); ctx.rotate(ang);
             ctx.fillStyle = t.color;
             ctx.beginPath();
-            ctx.moveTo(8, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6); ctx.closePath();
-            ctx.fill();
+            ctx.moveTo(8, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6);
+            ctx.closePath(); ctx.fill();
             ctx.restore();
         }
     }

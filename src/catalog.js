@@ -1,5 +1,7 @@
-// Complete data catalog for SHOOT BIG GUNS: Weapons, Modifiers, Mythic Recipes,
-// Augments, Socket Tools, Ship Chassis, Enemies, Bosses, Bounties, and Scaling.
+// Complete data catalog for SHOOT BIG GUNS v2.0:
+// Weapons, Modifiers, Mythic Recipes, Augments + Enemy-Buffing Pact Augments,
+// Dota-style Ship Chips (including Newtonian Recoil-Surfing), Socket Tools,
+// 14 Emergent Enemies (DOOM/GeoWars roles), 3 Multi-Phase Bosses, and Scaling.
 // Zero DOM dependencies.
 
 export const BUS_SLOTS = 6;
@@ -11,7 +13,7 @@ export const RARITIES = {
     uncommon:  { label: 'Uncommon',  color: '#38a8ff', mult: 1.35, weight: 28, sockets: 2 },
     rare:      { label: 'Rare',      color: '#c06bff', mult: 1.75, weight: 14, sockets: 2 },
     legendary: { label: 'Legendary', color: '#ffd147', mult: 2.35, weight: 6,  sockets: 3 },
-    corrupted: { label: 'Corrupted', color: '#ff4a68', mult: 2.1,  weight: 0,  sockets: 3 },
+    corrupted: { label: 'Pact',      color: '#ff4a68', mult: 2.2,  weight: 0,  sockets: 3 },
 };
 
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'legendary'];
@@ -29,7 +31,7 @@ export const WEAPONS = [
         rarity: 'common',
         sockets: 1,
         tags: ['rapid', 'linear', 'single'],
-        desc: 'Rapid neon gatling. Loves fire-rate and on-hit triggers.',
+        desc: 'Rapid neon gatling. Loves fire-rate and On-Crit triggers.',
         stats: { damage: 13, fireRate: 6.2, projectiles: 1, speed: 780, spread: 5, pierce: 0, size: 4.5, critChance: 0.10, critMult: 1.8, knockback: 30, recoil: 10, range: 760, pattern: 'bullet' },
     },
     {
@@ -43,8 +45,8 @@ export const WEAPONS = [
         rarity: 'common',
         sockets: 2,
         tags: ['spread', 'aoe', 'heavy'],
-        desc: '6-pellet geometric scattergun with punchy knockback.',
-        stats: { damage: 10, fireRate: 1.75, projectiles: 6, speed: 690, spread: 34, pierce: 0, size: 4.2, critChance: 0.12, critMult: 1.9, knockback: 95, recoil: 70, range: 470, pattern: 'bullet' },
+        desc: '6-pellet scattergun with heavy knockback for Wall-Slams.',
+        stats: { damage: 10, fireRate: 1.75, projectiles: 6, speed: 690, spread: 34, pierce: 0, size: 4.2, critChance: 0.12, critMult: 1.9, knockback: 115, recoil: 75, range: 480, pattern: 'bullet' },
     },
     {
         id: 'rail_lance',
@@ -57,8 +59,8 @@ export const WEAPONS = [
         rarity: 'uncommon',
         sockets: 2,
         tags: ['pierce', 'linear', 'single', 'heavy'],
-        desc: 'Screen-splitting piercing railbeam with massive impact.',
-        stats: { damage: 64, fireRate: 1.15, projectiles: 1, speed: 1500, spread: 1.5, pierce: 10, size: 6.5, critChance: 0.22, critMult: 2.2, knockback: 130, recoil: 95, range: 1250, pattern: 'rail' },
+        desc: 'Screen-splitting piercing railbeam. Overloads Pylon fences.',
+        stats: { damage: 66, fireRate: 1.15, projectiles: 1, speed: 1550, spread: 1.5, pierce: 10, size: 6.5, critChance: 0.22, critMult: 2.2, knockback: 135, recoil: 95, range: 1250, pattern: 'rail' },
     },
     {
         id: 'arc_coil',
@@ -71,8 +73,8 @@ export const WEAPONS = [
         rarity: 'common',
         sockets: 2,
         tags: ['chain', 'aoe', 'tracking'],
-        desc: 'Auto-chaining Tesla arc that bypasses directional shields.',
-        stats: { damage: 22, fireRate: 2.3, projectiles: 1, speed: 900, spread: 8, pierce: 0, chains: 3, chainRange: 210, size: 5, critChance: 0.12, critMult: 1.8, knockback: 25, recoil: 15, range: 520, pattern: 'arc' },
+        desc: 'Auto-chaining Tesla arc. Bypasses shields & overloads Pylons.',
+        stats: { damage: 23, fireRate: 2.35, projectiles: 1, speed: 920, spread: 8, pierce: 0, chains: 3, chainRange: 220, size: 5, critChance: 0.12, critMult: 1.8, knockback: 25, recoil: 15, range: 540, pattern: 'arc' },
     },
     {
         id: 'sawblade_disc',
@@ -85,8 +87,8 @@ export const WEAPONS = [
         rarity: 'uncommon',
         sockets: 2,
         tags: ['bounce', 'pierce', 'aoe'],
-        desc: 'Bouncing neon saw that gains +25% DMG per wall ricochet.',
-        stats: { damage: 30, fireRate: 1.9, projectiles: 1, speed: 560, spread: 7, pierce: 2, bounces: 3, bounceRamp: 0.25, size: 10, critChance: 0.15, critMult: 2.0, knockback: 75, recoil: 30, range: 1100, pattern: 'saw' },
+        desc: 'Bouncing neon saw (+25% DMG per wall bounce). Flanks shields!',
+        stats: { damage: 30, fireRate: 1.9, projectiles: 1, speed: 580, spread: 7, pierce: 2, bounces: 3, bounceRamp: 0.25, size: 10, critChance: 0.15, critMult: 2.0, knockback: 80, recoil: 30, range: 1150, pattern: 'saw' },
     },
     {
         id: 'singularity_mortar',
@@ -99,8 +101,8 @@ export const WEAPONS = [
         rarity: 'rare',
         sockets: 2,
         tags: ['aoe', 'vortex', 'heavy'],
-        desc: 'Gravity bomb that drags enemies inward before exploding.',
-        stats: { damage: 68, fireRate: 0.85, projectiles: 1, speed: 460, spread: 4, pierce: 0, blastRadius: 125, vortexDuration: 0.95, size: 9, critChance: 0.14, critMult: 2.0, knockback: -140, recoil: 85, range: 640, pattern: 'mortar' },
+        desc: 'Gravity bomb that sucks enemies inward before exploding.',
+        stats: { damage: 72, fireRate: 0.88, projectiles: 1, speed: 470, spread: 4, pierce: 0, blastRadius: 130, vortexDuration: 0.9, size: 9, critChance: 0.14, critMult: 2.0, knockback: -140, recoil: 85, range: 640, pattern: 'mortar' },
     },
     {
         id: 'prism_beam',
@@ -113,8 +115,8 @@ export const WEAPONS = [
         rarity: 'uncommon',
         sockets: 2,
         tags: ['rapid', 'pierce', 'linear'],
-        desc: 'High-tick laser pulses that rapidly proc On-Crit relays.',
-        stats: { damage: 11, fireRate: 9.0, projectiles: 1, speed: 1450, spread: 1.2, pierce: 3, size: 4, critChance: 0.18, critMult: 1.8, knockback: 12, recoil: 5, range: 780, pattern: 'beam' },
+        desc: 'Ultra-fast laser pulses that rapidly fire On-Crit relays.',
+        stats: { damage: 11, fireRate: 9.2, projectiles: 1, speed: 1450, spread: 1.2, pierce: 3, size: 4, critChance: 0.19, critMult: 1.8, knockback: 12, recoil: 5, range: 780, pattern: 'beam' },
     },
     {
         id: 'swarm_pod',
@@ -127,8 +129,8 @@ export const WEAPONS = [
         rarity: 'uncommon',
         sockets: 2,
         tags: ['tracking', 'aoe'],
-        desc: 'Salvo of 4 agile homing micro-missiles that hunt Weavers.',
-        stats: { damage: 13, fireRate: 1.7, projectiles: 4, speed: 520, spread: 58, pierce: 0, homing: 5.5, blastRadius: 34, size: 4.5, critChance: 0.10, critMult: 1.8, knockback: 30, recoil: 20, range: 860, pattern: 'missile' },
+        desc: 'Salvo of 4 homing micro-missiles that hunt dodging Weavers.',
+        stats: { damage: 13.5, fireRate: 1.75, projectiles: 4, speed: 540, spread: 58, pierce: 0, homing: 5.8, blastRadius: 34, size: 4.5, critChance: 0.10, critMult: 1.8, knockback: 30, recoil: 20, range: 860, pattern: 'missile' },
     },
     // --- 5 MYTHIC SUPER-WEAPONS (Forged from 2 owned items) ---
     {
@@ -144,7 +146,7 @@ export const WEAPONS = [
         sockets: 4,
         tags: ['pierce', 'chain', 'single', 'aoe', 'heavy'],
         desc: 'MYTHIC: Piercing railbeam that chains lightning off every hit.',
-        stats: { damage: 120, fireRate: 1.65, projectiles: 1, speed: 1650, spread: 1, pierce: 14, chains: 4, chainRange: 250, size: 8.5, critChance: 0.28, critMult: 2.5, knockback: 150, recoil: 110, range: 1400, pattern: 'rail_arc' },
+        stats: { damage: 125, fireRate: 1.7, projectiles: 1, speed: 1650, spread: 1, pierce: 14, chains: 4, chainRange: 250, size: 8.5, critChance: 0.28, critMult: 2.5, knockback: 155, recoil: 110, range: 1400, pattern: 'rail_arc' },
     },
     {
         id: 'shredder_cyclone',
@@ -159,7 +161,7 @@ export const WEAPONS = [
         sockets: 4,
         tags: ['spread', 'bounce', 'pierce', 'aoe'],
         desc: 'MYTHIC: Fan of 5 giant bouncing sawblades that shred packs.',
-        stats: { damage: 46, fireRate: 1.9, projectiles: 5, speed: 620, spread: 40, pierce: 4, bounces: 4, bounceRamp: 0.30, size: 12, critChance: 0.18, critMult: 2.2, knockback: 100, recoil: 80, range: 1250, pattern: 'saw' },
+        stats: { damage: 48, fireRate: 1.95, projectiles: 5, speed: 630, spread: 40, pierce: 4, bounces: 4, bounceRamp: 0.30, size: 12, critChance: 0.18, critMult: 2.2, knockback: 115, recoil: 80, range: 1250, pattern: 'saw' },
     },
     {
         id: 'event_horizon_ray',
@@ -173,8 +175,8 @@ export const WEAPONS = [
         rarity: 'legendary',
         sockets: 4,
         tags: ['pierce', 'vortex', 'aoe', 'rapid'],
-        desc: 'MYTHIC: Rapid void lance that drags enemies into imploding bursts.',
-        stats: { damage: 34, fireRate: 5.5, projectiles: 1, speed: 1350, spread: 2, pierce: 5, blastRadius: 95, vortexDuration: 0.65, size: 7.5, critChance: 0.22, critMult: 2.2, knockback: -110, recoil: 30, range: 980, pattern: 'horizon' },
+        desc: 'MYTHIC: Rapid void lance dragging enemies into implosions.',
+        stats: { damage: 36, fireRate: 5.5, projectiles: 1, speed: 1350, spread: 2, pierce: 5, blastRadius: 95, vortexDuration: 0.65, size: 7.5, critChance: 0.22, critMult: 2.2, knockback: -110, recoil: 30, range: 980, pattern: 'horizon' },
     },
     {
         id: 'macross_barrage',
@@ -188,8 +190,8 @@ export const WEAPONS = [
         rarity: 'legendary',
         sockets: 4,
         tags: ['tracking', 'aoe', 'spread'],
-        desc: 'MYTHIC: Launches 9 curving missiles that split into neon bursts.',
-        stats: { damage: 22, fireRate: 1.85, projectiles: 9, speed: 560, spread: 85, pierce: 0, homing: 6.5, blastRadius: 48, splitMid: true, size: 5.2, critChance: 0.16, critMult: 2.0, knockback: 45, recoil: 35, range: 980, pattern: 'missile' },
+        desc: 'MYTHIC: 9 curving missiles that split into neon bursts.',
+        stats: { damage: 23, fireRate: 1.9, projectiles: 9, speed: 570, spread: 85, pierce: 0, homing: 6.5, blastRadius: 48, splitMid: true, size: 5.2, critChance: 0.16, critMult: 2.0, knockback: 45, recoil: 35, range: 980, pattern: 'missile' },
     },
     {
         id: 'hyper_minigun',
@@ -203,8 +205,8 @@ export const WEAPONS = [
         rarity: 'legendary',
         sockets: 4,
         tags: ['rapid', 'linear', 'single'],
-        desc: 'MYTHIC: Dual-stream rotary cannon firing 16 blistering rounds/sec.',
-        stats: { damage: 21, fireRate: 11.5, projectiles: 2, speed: 920, spread: 9, pierce: 1, size: 5.2, critChance: 0.18, critMult: 2.1, knockback: 38, recoil: 35, range: 860, pattern: 'bullet' },
+        desc: 'MYTHIC: Dual-stream rotary cannon firing blistering rounds.',
+        stats: { damage: 22, fireRate: 11.5, projectiles: 2, speed: 920, spread: 9, pierce: 1, size: 5.2, critChance: 0.18, critMult: 2.1, knockback: 38, recoil: 35, range: 860, pattern: 'bullet' },
     },
 ];
 
@@ -222,7 +224,7 @@ export const MODIFIERS = [
         cost: 14,
         rarity: 'common',
         sockets: 1,
-        desc: '→ Next Weapon: +2 Projectiles, -12% DMG. Put LEFT of multipliers!',
+        desc: '→ Next Gun: +2 Projectiles, -12% DMG. Put LEFT of ×2 Split!',
         mod: { addProjectiles: 2, multDamage: 0.88, addSpread: 8 },
     },
     {
@@ -237,7 +239,7 @@ export const MODIFIERS = [
         cost: 19,
         rarity: 'uncommon',
         sockets: 2,
-        desc: '→ Next Weapon: ×2 Projectiles, +18° Spread. Put RIGHT of +Proj!',
+        desc: '→ Next Gun: ×2 Projectiles, +18° Spread. Put RIGHT of +2!',
         mod: { multProjectiles: 2, addSpread: 18, multDamage: 0.90 },
     },
     {
@@ -252,14 +254,14 @@ export const MODIFIERS = [
         cost: 15,
         rarity: 'common',
         sockets: 1,
-        desc: '→ Next Weapon: +55% Fire Rate, +25% Recoil.',
+        desc: '→ Next Gun: +55% Fire Rate, +25% Recoil.',
         mod: { multFireRate: 1.55, multRecoil: 1.25 },
     },
     {
         id: 'heavy_bore',
         kind: 'modifier',
         name: 'Heavy Bore',
-        short: '×1.8 DMG',
+        short: '×1.85 DMG',
         icon: '◈',
         dir: 'next',
         dirLabel: '→',
@@ -267,8 +269,8 @@ export const MODIFIERS = [
         cost: 17,
         rarity: 'uncommon',
         sockets: 2,
-        desc: '→ Next Weapon: ×1.85 DMG, +45% Size & Knockback, -20% Fire Rate.',
-        mod: { multDamage: 1.85, multSize: 1.45, multKnockback: 1.45, multFireRate: 0.80, multRecoil: 1.5 },
+        desc: '→ Next Gun: ×1.85 DMG, +50% Size & Knockback, -18% ROF.',
+        mod: { multDamage: 1.85, multSize: 1.50, multKnockback: 1.55, multFireRate: 0.82, multRecoil: 1.5 },
     },
     {
         id: 'echo_chamber',
@@ -282,8 +284,8 @@ export const MODIFIERS = [
         cost: 20,
         rarity: 'rare',
         sockets: 2,
-        desc: '→ Next Weapon fires an Echo volley 0.16s later at 75% DMG.',
-        mod: { echoCount: 1, echoDmgRatio: 0.75 },
+        desc: '→ Next Gun fires an Echo volley 0.16s later at 80% DMG.',
+        mod: { echoCount: 1, echoDmgRatio: 0.80 },
     },
     {
         id: 'crit_relay',
@@ -298,8 +300,8 @@ export const MODIFIERS = [
         cost: 21,
         rarity: 'rare',
         sockets: 2,
-        desc: '⚡ Left Weapon Crits fire Right Weapon AT TARGET (+15% Crit to Left).',
-        mod: { leftAddCrit: 0.15, triggerIcd: 0.22 },
+        desc: '⚡ Left Gun Crits fire Right Gun AT TARGET at 100% DMG (+18% Crit).',
+        mod: { leftAddCrit: 0.18, triggerIcd: 0.16 },
     },
     {
         id: 'kill_relay',
@@ -314,8 +316,8 @@ export const MODIFIERS = [
         cost: 19,
         rarity: 'uncommon',
         sockets: 2,
-        desc: '☠ Kills by Left Weapon fire Right Weapon FROM THE CORPSE!',
-        mod: { leftMultDamage: 1.12, triggerIcd: 0.14 },
+        desc: '☠ Left Gun Kills fire Right Gun FROM CORPSE at 100% DMG!',
+        mod: { leftMultDamage: 1.15, triggerIcd: 0.10 },
     },
     {
         id: 'phase_converter',
@@ -329,8 +331,8 @@ export const MODIFIERS = [
         cost: 18,
         rarity: 'uncommon',
         sockets: 2,
-        desc: '⇉ ALL downstream Weapons gain +2 Pierce & ignore 60% Shields.',
-        mod: { addPierce: 2, shieldBypass: 0.60, multSpeed: 1.18 },
+        desc: '⇉ ALL Guns to the right gain +2 Pierce & ignore 65% Shields.',
+        mod: { addPierce: 2, shieldBypass: 0.65, multSpeed: 1.18 },
     },
     {
         id: 'resonance_bridge',
@@ -344,8 +346,8 @@ export const MODIFIERS = [
         cost: 20,
         rarity: 'rare',
         sockets: 3,
-        desc: '←→ Buffs BOTH neighbors: +30% DMG, +20% ROF, shares its Augments!',
-        mod: { multDamage: 1.30, multFireRate: 1.20, shareAugments: true },
+        desc: '←→ Buffs BOTH neighbors (+32% DMG, +22% ROF) & shares Augments!',
+        mod: { multDamage: 1.32, multFireRate: 1.22, shareAugments: true },
     },
     {
         id: 'cyclotron_conduit',
@@ -359,46 +361,216 @@ export const MODIFIERS = [
         cost: 24,
         rarity: 'legendary',
         sockets: 3,
-        desc: '↺ Best in Slot 6: loops +45% DMG, +35% ROF & +1 Proj back to Slot 1!',
+        desc: '↺ Put in Slot 6: loops +45% DMG, +35% ROF & +1 Proj to your 1st Gun!',
         mod: { loopDamage: 1.45, loopFireRate: 1.35, loopProjectiles: 1 },
     },
 ];
 
 export const MYTHIC_RECIPES = [
-    { a: 'rail_lance',         b: 'arc_coil',      result: 'thunderbolt_siege', fee: 12 },
-    { a: 'flak_scatter',       b: 'sawblade_disc', result: 'shredder_cyclone',  fee: 12 },
-    { a: 'singularity_mortar', b: 'prism_beam',    result: 'event_horizon_ray', fee: 14 },
-    { a: 'swarm_pod',          b: 'splitter_prism',result: 'macross_barrage',   fee: 12 },
-    { a: 'pulse_vulcan',       b: 'overclock_cap', result: 'hyper_minigun',     fee: 10 },
+    { a: 'rail_lance',         b: 'arc_coil',      result: 'thunderbolt_siege', fee: 14 },
+    { a: 'flak_scatter',       b: 'sawblade_disc', result: 'shredder_cyclone',  fee: 14 },
+    { a: 'singularity_mortar', b: 'prism_beam',    result: 'event_horizon_ray', fee: 16 },
+    { a: 'swarm_pod',          b: 'splitter_prism',result: 'macross_barrage',   fee: 14 },
+    { a: 'pulse_vulcan',       b: 'overclock_cap', result: 'hyper_minigun',     fee: 12 },
 ];
 
-// --- 16 BEHAVIOR-CHANGING AUGMENTS -------------------------------------------
+// --- 8 DOTA-STYLE SHIP CHASSIS CHIPS (Passive Build Archetypes!) -------------
+export const SHIP_CHIPS = [
+    {
+        id: 'heart_core',
+        kind: 'chip',
+        name: 'Heart Plating',
+        short: 'HEART',
+        icon: '♥',
+        color: '#ff527a',
+        cost: 16,
+        maxStacks: 3,
+        tag: 'TANK / REGEN',
+        desc: '+1 Max Hull & Heal +1 ♥ now. Every 22 kills restores +1 Hull!',
+    },
+    {
+        id: 'blade_mail',
+        kind: 'chip',
+        name: 'Reflector Mail',
+        short: 'THORNS',
+        icon: '❖',
+        color: '#57f2ff',
+        cost: 15,
+        maxStacks: 2,
+        tag: 'SHIELD / THORNS',
+        desc: 'Shield break unleashes a 260px Nova & reflects enemy bullets back!',
+    },
+    {
+        id: 'butterfly_drive',
+        kind: 'chip',
+        name: 'Butterfly Drive',
+        short: 'SPEED',
+        icon: '🦋',
+        color: '#52ffb8',
+        cost: 15,
+        maxStacks: 3,
+        tag: 'SPEED / EVADE',
+        desc: '+22% Move Speed, -25% Dash CD & +18% Evasion (phase through hits).',
+    },
+    {
+        id: 'newtonian_thruster',
+        kind: 'chip',
+        name: 'Newtonian Thruster',
+        short: 'RECOIL SURF',
+        icon: '🚀',
+        color: '#ff9d3b',
+        cost: 14,
+        maxStacks: 2,
+        tag: 'RECOIL SURF',
+        desc: 'UNBOUND RECOIL! Firing blasts plasma exhaust behind you, +DMG from recoil speed & recoil-ramming smashes enemies safely!',
+    },
+    {
+        id: 'blink_clone',
+        kind: 'chip',
+        name: 'Manta Afterimage',
+        short: 'HOLO-CLONE',
+        icon: '👥',
+        color: '#c06bff',
+        cost: 18,
+        maxStacks: 2,
+        tag: 'DASH / SUMMON',
+        desc: 'Dashing leaves a Neon Holo-Clone that fires your gun for 2.2s!',
+    },
+    {
+        id: 'caustic_injector',
+        kind: 'chip',
+        name: 'Caustic Finale',
+        short: 'ON-DEATH',
+        icon: '☣',
+        color: '#a6ff4d',
+        cost: 17,
+        maxStacks: 3,
+        tag: 'CHAIN EXPLODE',
+        desc: 'Killed enemies detonate for 35% of their Max HP in a 110px chain blast!',
+    },
+    {
+        id: 'octarine_capacitor',
+        kind: 'chip',
+        name: 'Octarine Core',
+        short: 'COOLDOWNS',
+        icon: '✦',
+        color: '#d96bff',
+        cost: 16,
+        maxStacks: 2,
+        tag: 'CDR / RELAYS',
+        desc: '-22% Shield Recharge, +25% Overdrive/FEVER charge & +25% Trigger Relay speed.',
+    },
+    {
+        id: 'force_bumper',
+        kind: 'chip',
+        name: 'Force Bumper',
+        short: 'WALL-SLAM',
+        icon: '💥',
+        color: '#ffd147',
+        cost: 15,
+        maxStacks: 2,
+        tag: 'PINBALL / KB',
+        desc: '+65% Knockback; enemies slammed into arena walls shatter for massive Wall-Slam DMG!',
+    },
+];
+
+// --- 20 BEHAVIOR-CHANGING AUGMENTS (14 Normal + 6 Corrupted/Enemy-Buffing Pacts) ---
 export const AUGMENTS = [
     { id: 'ricochet_ramp',   name: 'Ricochet Ramp',    icon: '↩', cost: 11, corrupted: false, desc: '+2 wall bounces; +35% DMG per bounce.',                  fx: { bounces: 2, bounceRamp: 0.35 } },
     { id: 'bifurcation',     name: 'Bifurcation Core', icon: '⑃', cost: 14, corrupted: false, desc: 'Shots split into 2 angled sub-shots mid-flight.',         fx: { splitMid: true } },
-    { id: 'orbital_tether',  name: 'Orbital Tether',   icon: '◎', cost: 13, corrupted: false, desc: 'Shots orbit your ship briefly before flinging outward.',  fx: { orbital: 0.55, multDamage: 1.25 } },
-    { id: 'singularity_tip', name: 'Singularity Tip',  icon: '◉', cost: 15, corrupted: false, desc: 'Crits spawn a micro-vortex pulling enemies together.',    fx: { critVortex: true, addCrit: 0.12 } },
-    { id: 'kinetic_charge',  name: 'Kinetic Charge',   icon: '»', cost: 11, corrupted: false, desc: '+45% DMG & +25% Speed while moving.',                     fx: { movingDamage: 0.45, multSpeed: 1.25 } },
-    { id: 'siphon_matrix',   name: 'Siphon Matrix',    icon: '♦', cost: 13, corrupted: false, desc: 'Hits charge Overdrive +40% faster & restore Shield.',     fx: { siphon: 1.4 } },
-    { id: 'executioner',     name: 'Executioner Lens', icon: '✦', cost: 13, corrupted: false, desc: '+85% DMG below 35% HP; overkill splashes AoE.',           fx: { executeBonus: 0.85, overkillSplash: 70 } },
-    { id: 'homing_gyro',     name: 'Homing Gyro',      icon: '⌖', cost: 13, corrupted: false, desc: 'Projectiles aggressively curve toward enemies.',          fx: { addHoming: 5.0, multSpeed: 0.90 } },
-    { id: 'cluster_payload', name: 'Cluster Payload',  icon: '✳', cost: 14, corrupted: false, desc: 'Impacts burst into 3 shrapnel darts.',                    fx: { cluster: 3 } },
-    { id: 'magnetic_harvest',name: 'Magnetic Harvest', icon: '🧲',cost: 10, corrupted: false, desc: 'Kills magnetize Geoms within 260px + +15% Scrap.',        fx: { magnetKill: 260, scrapBonus: 0.15 } },
-    { id: 'adj_overcharge',  name: 'Socket Overcharge',icon: '❖', cost: 14, corrupted: false, desc: '+22% Fire Rate per filled Augment in adjacent slots.',    fx: { adjSocketRof: 0.22 } },
-    { id: 'dash_capacitor',  name: 'Dash Capacitor',   icon: '⚡', cost: 12, corrupted: false, desc: 'Dashing fires a free 160%-DMG volley from this slot.',    fx: { fireOnDash: 1.6 } },
+    { id: 'orbital_tether',  name: 'Orbital Tether',   icon: '◎', cost: 13, corrupted: false, desc: 'Shots orbit your ship as a chainsaw halo before firing.', fx: { orbital: 0.60, multDamage: 1.28 } },
+    { id: 'singularity_tip', name: 'Singularity Tip',  icon: '◉', cost: 15, corrupted: false, desc: 'Crits spawn a micro-vortex pulling enemies together.',    fx: { critVortex: true, addCrit: 0.14 } },
+    { id: 'kinetic_charge',  name: 'Kinetic Charge',   icon: '»', cost: 11, corrupted: false, desc: '+50% DMG & +25% Speed while moving fast.',                fx: { movingDamage: 0.50, multSpeed: 1.25 } },
+    { id: 'siphon_matrix',   name: 'Siphon Matrix',    icon: '♦', cost: 13, corrupted: false, desc: 'Hits charge Overdrive +45% faster & recharge Shield!',    fx: { siphon: 1.45 } },
+    { id: 'executioner',     name: 'Executioner Lens', icon: '✦', cost: 13, corrupted: false, desc: '+85% DMG below 35% HP; overkill splashes 95px AoE!',      fx: { executeBonus: 0.85, overkillSplash: 95 } },
+    { id: 'homing_gyro',     name: 'Homing Gyro',      icon: '⌖', cost: 13, corrupted: false, desc: 'Projectiles aggressively curve toward enemies.',          fx: { addHoming: 5.5, multSpeed: 0.92 } },
+    { id: 'cluster_payload', name: 'Cluster Payload',  icon: '✳', cost: 14, corrupted: false, desc: 'Impacts burst into 3 neon shrapnel darts.',               fx: { cluster: 3 } },
+    { id: 'magnetic_harvest',name: 'Magnetic Harvest', icon: '🧲',cost: 10, corrupted: false, desc: 'Kills magnetize Geoms within 280px + +15% Scrap.',        fx: { magnetKill: 280, scrapBonus: 0.15 } },
+    { id: 'adj_overcharge',  name: 'Socket Overcharge',icon: '❖', cost: 14, corrupted: false, desc: '+24% Fire Rate per filled Augment in adjacent slots.',    fx: { adjSocketRof: 0.24 } },
+    { id: 'dash_capacitor',  name: 'Dash Capacitor',   icon: '⚡', cost: 12, corrupted: false, desc: 'Dashing fires a free 170%-DMG volley from this slot.',    fx: { fireOnDash: 1.7 } },
     { id: 'phantom_rounds',  name: 'Phantom Rounds',   icon: '∞', cost: 12, corrupted: false, desc: 'Shots wrap across arena edges once & +1 Pierce.',         fx: { wrapOnce: true, addPierce: 1 } },
-    { id: 'greedy_barrel',   name: 'Greedy Barrel',    icon: '$', cost: 11, corrupted: false, desc: '25% chance to drop double Geoms on kill.',                fx: { doubleGeom: 0.25 } },
-    // Corrupted (unlocked Tier 2+ or via Jury-Rigger Overclock!)
-    { id: 'thruster_recoil', name: 'Thruster Recoil',  icon: '🔥',cost: 15, corrupted: true,  desc: 'CORRUPTED: +85% Fire Rate & +30% DMG. Extreme kickback!', fx: { multFireRate: 1.85, multDamage: 1.30, multRecoil: 3.8, curse: 'recoil' } },
-    { id: 'volatile_core',   name: 'Volatile Core',    icon: '☢', cost: 16, corrupted: true,  desc: 'CORRUPTED: ×1.75 DMG & +50% Size. Slows move speed 15%.', fx: { multDamage: 1.75, multSize: 1.50, curseMoveSlow: 0.15, curse: 'heavy' } },
+    { id: 'greedy_barrel',   name: 'Greedy Barrel',    icon: '$', cost: 11, corrupted: false, desc: '28% chance to drop double Geoms on kill.',                fx: { doubleGeom: 0.28 } },
+    // --- CORRUPTED / PACT AUGMENTS (Massive Power + Physics Quirk or Enemy Powerup!) ---
+    {
+        id: 'thruster_recoil',
+        name: 'Thruster Recoil',
+        icon: '🔥',
+        cost: 15,
+        corrupted: true,
+        threatLabel: 'EXTREME RECOIL KICKBACK (Surfable!)',
+        desc: 'PACT: +85% Fire Rate & +35% DMG. Unlocks massive recoil kickback!',
+        fx: { multFireRate: 1.85, multDamage: 1.35, multRecoil: 4.2, unboundRecoil: true, curse: 'recoil' },
+    },
+    {
+        id: 'volatile_core',
+        name: 'Volatile Core',
+        icon: '☢',
+        cost: 16,
+        corrupted: true,
+        threatLabel: '-15% Move Speed while mounted',
+        desc: 'PACT: ×1.8 DMG & +50% Size/KB. Slows ship move speed 15%.',
+        fx: { multDamage: 1.80, multSize: 1.50, curseMoveSlow: 0.15, curse: 'heavy' },
+    },
+    {
+        id: 'pact_shieldbreaker',
+        name: 'Aegis Pact',
+        icon: '🛡',
+        cost: 16,
+        corrupted: true,
+        enemyBuff: 'shields',
+        threatLabel: 'ENEMIES GAIN DIRECTIONAL SHIELDS',
+        desc: 'PACT: +85% DMG & +3 Pierce. ⚠ THREAT: Enemies spawn with Front Shields!',
+        fx: { multDamage: 1.85, addPierce: 3, enemyBuff: 'shields' },
+    },
+    {
+        id: 'pact_deathnova',
+        name: 'Supernova Pact',
+        icon: '💥',
+        cost: 17,
+        corrupted: true,
+        enemyBuff: 'death_ring',
+        threatLabel: 'KILLED ENEMIES FIRE DEATH-RINGS',
+        desc: 'PACT: +2 Projectiles & +35% ROF. ⚠ THREAT: Enemies release Death-Rings!',
+        fx: { addProjectiles: 2, multFireRate: 1.35, enemyBuff: 'death_ring' },
+    },
+    {
+        id: 'pact_overdrive',
+        name: 'Apex Pact',
+        icon: '👁',
+        cost: 17,
+        corrupted: true,
+        enemyBuff: 'fast_elites',
+        threatLabel: 'ELITES +25% SPEED & BLINK-DASH',
+        desc: 'PACT: +45% Crit & +80% Crit DMG. ⚠ THREAT: Elites gain Speed & Blink!',
+        fx: { addCrit: 0.45, addCritMult: 0.80, enemyBuff: 'fast_elites' },
+    },
+    {
+        id: 'pact_vampiric',
+        name: 'Blood Siphon Pact',
+        icon: '🩸',
+        cost: 18,
+        corrupted: true,
+        enemyBuff: 'tough_snipers',
+        threatLabel: '+25% ENEMY HP & EXTRA SNIPERS',
+        desc: 'PACT: +55% DMG & Heal +1 Hull per 18 kills. ⚠ THREAT: Tougher enemies & extra Snipers!',
+        fx: { multDamage: 1.55, vampiricKills: 18, enemyBuff: 'tough_snipers' },
+    },
 ];
+
+export const ENEMY_THREAT_INFO = {
+    shields:       { label: 'SHIELDED FOES',  desc: '45% of enemies spawn with front Aegis shields.' },
+    death_ring:    { label: 'DEATH-RINGS',    desc: 'Killed enemies release a dodgeable 6-orb pulse.' },
+    fast_elites:   { label: 'BLINK ELITES',   desc: 'Elites move +25% faster and phase-blink.' },
+    tough_snipers: { label: 'SNIPER SURGE',   desc: 'Enemies +25% HP and extra Snipers deploy.' },
+};
 
 export const SOCKET_TOOLS = [
     { id: 'repair',     name: 'Hull Patch',    icon: '♥', cost: 14, desc: 'Restore +1 Hull Heart immediately.' },
-    { id: 'extractor',  name: 'Extractor',     icon: '🔧',cost: 12, desc: 'Pull all Augments out of a slot into your tray.' },
-    { id: 'upgrader',   name: 'Upgrader',      icon: '⬆', cost: 18, desc: 'Promote an Augment up 1 rarity tier (up to Legendary).' },
-    { id: 'duplicator', name: 'Duplicator',    icon: '🧬',cost: 24, desc: 'Clone an Augment from one slot into your tray.' },
-    { id: 'purifier',   name: 'Purifier',      icon: '✨',cost: 16, desc: 'Strip the downside off a Corrupted Augment.' },
+    { id: 'bomb_pack',  name: 'Overdrive Cell',icon: '✦', cost: 16, desc: 'Stock +1 Overdrive Smart-Bomb (max 3).' },
+    { id: 'extractor',  name: 'Extractor',     icon: '🔧',cost: 12, desc: 'Pull all Augments out of a slot to re-socket.' },
+    { id: 'upgrader',   name: 'Upgrader',      icon: '⬆', cost: 18, desc: 'Promote an Augment up 1 rarity tier.' },
+    { id: 'duplicator', name: 'Duplicator',    icon: '🧬',cost: 24, desc: 'Clone an Augment from a slot into your tray.' },
+    { id: 'purifier',   name: 'Purifier',      icon: '✨',cost: 16, desc: 'Cleanse a Pact Curse (keep upside, erase Enemy Threat!).' },
 ];
 
 // --- 4 PLAYABLE SHIP CHASSIS -------------------------------------------------
@@ -409,9 +581,10 @@ export const CHASSIS = [
         cost: 0,
         color: '#57f2ff',
         hull: 3,
-        speed: 325,
-        dashCd: 1.35,
-        desc: 'Balanced vector gunship. Starts with [Twin Feed] → [Pulse Vulcan].',
+        speed: 330,
+        dashCd: 1.3,
+        starterChips: [],
+        desc: 'Balanced gunship. Starts with [Twin Feed] → [Pulse Vulcan].',
         starter: [
             { id: 'twin_feed', tier: 1, sockets: 1, augments: [] },
             { id: 'pulse_vulcan', tier: 1, sockets: 2, augments: [] },
@@ -421,12 +594,13 @@ export const CHASSIS = [
     {
         id: 'recoiler',
         name: 'Kinetic Recoiler',
-        cost: 40,
+        cost: 35,
         color: '#ff9d3b',
         hull: 3,
         speed: 345,
         dashCd: 1.0,
-        desc: 'Recoil surfer! Starts with [Flak Scatter] + Thruster Recoil.',
+        starterChips: ['newtonian_thruster'],
+        desc: 'Recoil surfer! Starts with Newtonian Thruster + Flak + Thruster Recoil.',
         starter: [
             { id: 'flak_scatter', tier: 1, sockets: 2, augments: [{ id: 'thruster_recoil', rarity: 'corrupted', purified: false }] },
             null, null, null, null, null,
@@ -435,12 +609,13 @@ export const CHASSIS = [
     {
         id: 'weaver',
         name: 'Conduit Weaver',
-        cost: 40,
+        cost: 35,
         color: '#52ffb8',
         hull: 3,
-        speed: 330,
-        dashCd: 1.3,
-        desc: 'Instant trigger-chain rig: [Prism Beam] → [Crit Relay] → [Arc Coil].',
+        speed: 335,
+        dashCd: 1.25,
+        starterChips: [],
+        desc: 'Trigger-chain rig: [Prism Beam] → [Crit Relay] → [Arc Coil].',
         starter: [
             { id: 'prism_beam', tier: 1, sockets: 2, augments: [] },
             { id: 'crit_relay', tier: 1, sockets: 2, augments: [] },
@@ -451,13 +626,14 @@ export const CHASSIS = [
     {
         id: 'mogul',
         name: 'Scrap Mogul',
-        cost: 60,
+        cost: 55,
         color: '#ffd147',
         hull: 2,
-        speed: 340,
-        dashCd: 1.2,
+        speed: 345,
+        dashCd: 1.15,
         interestCap: 30,
-        desc: 'Greedy glass frame (2 Hull). Starts with Sawblade + Greedy Barrel & $30 Interest cap.',
+        starterChips: ['force_bumper'],
+        desc: 'Greedy glass pinball frame (2 Hull). Sawblade + Force Bumper & $30 Interest cap.',
         starter: [
             { id: 'sawblade_disc', tier: 1, sockets: 2, augments: [{ id: 'greedy_barrel', rarity: 'uncommon', purified: false }] },
             null, null, null, null, null,
@@ -465,36 +641,38 @@ export const CHASSIS = [
     },
 ];
 
-// --- 12 EMERGENT ENEMIES -----------------------------------------------------
+// --- 14 EMERGENT ENEMIES (DOOM Chess + Geometry Wars Roles) ------------------
 export const ENEMIES = {
-    drifter:  { id: 'drifter',  name: 'Drifter',  shape: 'diamond',  color: '#3cf0ff', hp: 28,  speed: 82,  radius: 13, geoms: 2, threat: 1.0, role: 'swarm' },
-    chaser:   { id: 'chaser',   name: 'Chaser',   shape: 'chevron',  color: '#ff4ab8', hp: 36,  speed: 148, radius: 13, geoms: 3, threat: 1.3, role: 'rush' },
-    weaver:   { id: 'weaver',   name: 'Weaver',   shape: 'square',   color: '#6eff6b', hp: 44,  speed: 135, radius: 14, geoms: 4, threat: 1.8, role: 'evade' },
-    splitter: { id: 'splitter', name: 'Splitter', shape: 'octagon',  color: '#ffaa38', hp: 78,  speed: 92,  radius: 19, geoms: 5, threat: 2.3, role: 'split' },
-    shard:    { id: 'shard',    name: 'Shard',    shape: 'triangle', color: '#ffd257', hp: 20,  speed: 195, radius: 9,  geoms: 1, threat: 0.6, role: 'rush' },
-    aegis:    { id: 'aegis',    name: 'Aegis Hex',shape: 'hex',      color: '#4c9eff', hp: 92,  speed: 80,  radius: 18, geoms: 5, threat: 2.5, role: 'shield' },
-    well:     { id: 'well',     name: 'Gravity Well', shape: 'vortex', color: '#b46bff', hp: 135, speed: 34, radius: 22, geoms: 7, threat: 3.2, role: 'physics' },
-    pylon:    { id: 'pylon',    name: 'Conduit Pylon', shape: 'pylon', color: '#ffe84d', hp: 65, speed: 58, radius: 14, geoms: 4, threat: 2.2, role: 'zone' },
-    leech:    { id: 'leech',    name: 'Leech Mite', shape: 'mite',   color: '#ff3b5c', hp: 32,  speed: 175, radius: 11, geoms: 3, threat: 1.6, role: 'greed' },
-    sniper:   { id: 'sniper',   name: 'Sniper Needle', shape: 'needle', color: '#ff667a', hp: 56, speed: 95, radius: 13, geoms: 5, threat: 2.4, role: 'sniper' },
-    spinner:  { id: 'spinner',  name: 'Spinner',  shape: 'pinwheel', color: '#ff7033', hp: 68,  speed: 115, radius: 16, geoms: 5, threat: 2.4, role: 'dash' },
-    siege:    { id: 'siege',    name: 'Siege Cube', shape: 'cube',   color: '#ff3d54', hp: 220, speed: 54,  radius: 24, geoms: 9, threat: 4.0, role: 'tank' },
-    phantom:  { id: 'phantom',  name: 'Phase Phantom', shape: 'kite', color: '#8f9bff', hp: 72, speed: 125, radius: 15, geoms: 6, threat: 2.6, role: 'blink' },
+    drifter:  { id: 'drifter',  name: 'Drifter',        shape: 'diamond',  color: '#3cf0ff', hp: 22,  speed: 88,  radius: 12, geoms: 2, threat: 0.75, role: 'swarm' },
+    chaser:   { id: 'chaser',   name: 'Chaser',         shape: 'chevron',  color: '#ff4ab8', hp: 30,  speed: 154, radius: 13, geoms: 2, threat: 1.0,  role: 'rush' },
+    flanker:  { id: 'flanker',  name: 'Pincer Flanker', shape: 'flanker',  color: '#ff66d9', hp: 34,  speed: 168, radius: 13, geoms: 3, threat: 1.35, role: 'flank' },
+    weaver:   { id: 'weaver',   name: 'Weaver',         shape: 'square',   color: '#6eff6b', hp: 38,  speed: 142, radius: 14, geoms: 3, threat: 1.45, role: 'evade' },
+    splitter: { id: 'splitter', name: 'Splitter',       shape: 'octagon',  color: '#ffaa38', hp: 72,  speed: 94,  radius: 19, geoms: 4, threat: 2.0,  role: 'split' },
+    shard:    { id: 'shard',    name: 'Shard',          shape: 'triangle', color: '#ffd257', hp: 16,  speed: 205, radius: 9,  geoms: 1, threat: 0.5,  role: 'rush' },
+    aegis:    { id: 'aegis',    name: 'Aegis Hex',      shape: 'hex',      color: '#4c9eff', hp: 88,  speed: 84,  radius: 18, geoms: 4, threat: 2.1,  role: 'shield' },
+    curtain:  { id: 'curtain',  name: 'Curtain Gate',   shape: 'gate',     color: '#ff47a3', hp: 96,  speed: 74,  radius: 18, geoms: 5, threat: 2.5,  role: 'wall' },
+    well:     { id: 'well',     name: 'Gravity Well',   shape: 'vortex',   color: '#b46bff', hp: 130, speed: 36,  radius: 22, geoms: 6, threat: 2.8,  role: 'physics' },
+    pylon:    { id: 'pylon',    name: 'Conduit Pylon',  shape: 'pylon',    color: '#ffe84d', hp: 62,  speed: 62,  radius: 14, geoms: 4, threat: 1.9,  role: 'zone' },
+    leech:    { id: 'leech',    name: 'Leech Mite',     shape: 'mite',     color: '#ff3b5c', hp: 28,  speed: 182, radius: 11, geoms: 3, threat: 1.35, role: 'greed' },
+    sniper:   { id: 'sniper',   name: 'Sniper Needle',  shape: 'needle',   color: '#ff667a', hp: 52,  speed: 98,  radius: 13, geoms: 4, threat: 2.0,  role: 'sniper' },
+    spinner:  { id: 'spinner',  name: 'Spinner',        shape: 'pinwheel', color: '#ff7033', hp: 64,  speed: 118, radius: 16, geoms: 4, threat: 2.0,  role: 'dash' },
+    siege:    { id: 'siege',    name: 'Siege Cube',     shape: 'cube',     color: '#ff3d54', hp: 210, speed: 56,  radius: 24, geoms: 8, threat: 3.4,  role: 'tank' },
+    phantom:  { id: 'phantom',  name: 'Phase Phantom',  shape: 'kite',     color: '#8f9bff', hp: 68,  speed: 128, radius: 15, geoms: 5, threat: 2.2,  role: 'blink' },
 };
 
-// --- 3 ACT BOSSES ------------------------------------------------------------
+// --- 3 MULTI-PHASE ACT BOSSES (Scaled for real 25-45s fights!) ---------------
 export const BOSSES = {
-    1: { id: 'prism_warden',  act: 1, name: 'THE PRISM WARDEN',  hp: 3400,  radius: 56, color: '#4ff0ff', reward: 40, cogs: 10, subtitle: '6 Destructible Armored Facets · Sweeping Refractions' },
-    2: { id: 'graviton_loom', act: 2, name: 'THE GRAVITON LOOM', hp: 13500, radius: 52, color: '#c46bff', reward: 60, cogs: 15, subtitle: 'Twin Warping Singularities · Bullet-Bending Tether' },
-    3: { id: 'omnigon_core',  act: 3, name: 'OMNIGON CORE',      hp: 46000, radius: 60, color: '#ff527a', reward: 85, cogs: 25, subtitle: 'The Adaptive Architect · 3-Phase Mirror Meltdown' },
+    1: { id: 'prism_warden',  act: 1, name: 'THE PRISM WARDEN',  hp: 9500,  radius: 56, color: '#4ff0ff', reward: 36, cogs: 10, subtitle: '6 Armored Facets · Sweeping Prism Lasers' },
+    2: { id: 'graviton_loom', act: 2, name: 'THE GRAVITON LOOM', hp: 32000, radius: 52, color: '#c46bff', reward: 52, cogs: 15, subtitle: 'Splits into Twin Cores · Sweeping Graviton Tether' },
+    3: { id: 'omnigon_core',  act: 3, name: 'OMNIGON CORE',      hp: 95000, radius: 60, color: '#ff527a', reward: 75, cogs: 25, subtitle: 'Cycles Shield Fortress, Singularity & Curtain Walls' },
 };
 
 // --- BOUNTY CONTRACTS (Optional Shop Risk Modifiers) -------------------------
 export const BOUNTIES = [
-    { id: 'glass_wave',    name: 'Glass Protocol',   desc: 'Kinetic Shield disabled this wave.',          rewardScrap: 18, rewardCogs: 2 },
-    { id: 'elite_rush',    name: 'Elite Surge',      desc: '+2 Armored Elites join the wave.',            rewardScrap: 20, rewardCogs: 3 },
-    { id: 'hyper_swarm',   name: 'Overclocked Horde',desc: 'Enemies move +18% faster this wave.',         rewardScrap: 16, rewardCogs: 2 },
-    { id: 'leech_feast',   name: 'Geom Heist',       desc: 'Extra Leech Mites hunt your Geoms.',          rewardScrap: 18, rewardCogs: 2 },
+    { id: 'glass_wave',    name: 'Glass Protocol',   desc: 'Kinetic Shield disabled this wave.',          rewardScrap: 16, rewardCogs: 2 },
+    { id: 'elite_rush',    name: 'Elite Surge',      desc: '+2 Armored Elites join the wave.',            rewardScrap: 18, rewardCogs: 3 },
+    { id: 'hyper_swarm',   name: 'Overclocked Horde',desc: 'Enemies move +18% faster this wave.',         rewardScrap: 15, rewardCogs: 2 },
+    { id: 'leech_feast',   name: 'Geom Heist',       desc: 'Extra Leech Mites hunt your Geoms.',          rewardScrap: 16, rewardCogs: 2 },
 ];
 
 // --- FOUNDRY META-UPGRADE TREE (Reassignable Cogs) ---------------------------
@@ -507,28 +685,31 @@ export const FOUNDRY_PATHS = [
 ];
 
 export const ASCENSIONS = [
-    { tier: 1, name: 'Cadet',         hpMult: 1.00, spdMult: 1.00, corrupted: false, desc: 'Standard run. Full Hull repair after Bosses.' },
-    { tier: 2, name: 'Overclocked',   hpMult: 1.22, spdMult: 1.06, corrupted: true,  desc: 'Unlocks Corrupted Augments! Bosses heal 1 Hull.' },
-    { tier: 3, name: 'Architect\'s Gambit', hpMult: 1.48, spdMult: 1.12, corrupted: true, desc: 'Architect counter-budget rises to 45%; early Elites.' },
-    { tier: 4, name: 'Singularity',   hpMult: 1.80, spdMult: 1.18, corrupted: true,  desc: 'Empowered Boss patterns + denser swarms.' },
-    { tier: 5, name: 'Insanity',      hpMult: 2.20, spdMult: 1.24, corrupted: true,  desc: 'Maximum neon chaos. Bragging rights tier.' },
+    { tier: 1, name: 'Cadet',               hpMult: 1.00, spdMult: 1.00, corrupted: false, desc: 'Standard run. Pact items appear in Act 2+. Full Hull heal after Bosses.' },
+    { tier: 2, name: 'Overclocked',         hpMult: 1.22, spdMult: 1.06, corrupted: true,  desc: 'Pact items appear from Act 1! Bosses heal 1 Hull.' },
+    { tier: 3, name: 'Architect\'s Gambit', hpMult: 1.48, spdMult: 1.12, corrupted: true,  desc: 'Architect counter-budget rises to 45%; Curtain Gates appear early.' },
+    { tier: 4, name: 'Singularity',         hpMult: 1.80, spdMult: 1.18, corrupted: true,  desc: 'Empowered Boss phases + dense Geometry Wars formations.' },
+    { tier: 5, name: 'Insanity',            hpMult: 2.20, spdMult: 1.24, corrupted: true,  desc: 'Maximum neon bullet-heaven chaos.' },
 ];
 
-// --- WAVE PROGRESSION TABLE (Acts 1–3, plus Endless formula) -----------------
+// --- WAVE PROGRESSION TABLE (Crisp 32s-48s Dense Waves!) ---------------------
 export function waveConfig(act, waveInAct, isBoss = false) {
     const idx = (act - 1) * 3 + (waveInAct - 1); // 0..8 for Acts 1..3
-    const duration = isBoss ? 120 : (42 + idx * 3); // 42s -> 66s
-    const hpScale = Math.pow(1.42, idx) * (act >= 4 ? Math.pow(1.35, act - 3) : 1);
-    const baseScrap = isBoss ? (BOSSES[act]?.reward || 70) : Math.round(22 + idx * 5.2);
-    const quota = isBoss ? 1 : Math.round(24 + idx * 7);
-    const threatBudget = isBoss ? 18 : Math.round(28 + idx * 14);
+    const duration = isBoss ? 120 : (32 + idx * 2); // 32s -> 48s crisp arcade pace!
+    const hpScale = Math.pow(1.40, idx) * (act >= 4 ? Math.pow(1.38, act - 3) : 1);
+    const baseScrap = isBoss ? (BOSSES[act]?.reward || 65) : Math.round(16 + idx * 3.8);
+    // Threat budget ~2.2x denser than v1 so waves feel like real Geometry Wars swarms!
+    const threatBudget = isBoss ? 24 : Math.round(52 + idx * 24);
+    const quota = isBoss ? 1 : 30; // overridden dynamically by architect from guaranteed spawns
     return { act, waveInAct, idx, isBoss, duration, hpScale, baseScrap, quota, threatBudget };
 }
 
 export const ITEM_MAP = Object.fromEntries([...WEAPONS, ...MODIFIERS].map(x => [x.id, x]));
 export const AUGMENT_MAP = Object.fromEntries(AUGMENTS.map(x => [x.id, x]));
+export const CHIP_MAP = Object.fromEntries(SHIP_CHIPS.map(x => [x.id, x]));
 export const CHASSIS_MAP = Object.fromEntries(CHASSIS.map(x => [x.id, x]));
 export const TOOL_MAP = Object.fromEntries(SOCKET_TOOLS.map(x => [x.id, x]));
 
 export function getItemDef(id) { return ITEM_MAP[id] || null; }
 export function getAugmentDef(id) { return AUGMENT_MAP[id] || null; }
+export function getChipDef(id) { return CHIP_MAP[id] || null; }

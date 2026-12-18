@@ -1,35 +1,36 @@
-// Main Application Controller for SHOOT BIG GUNS.
-// Manages Title Screen, 60Hz Fixed-Step Combat Loop, Mobile & Desktop Input,
-// Gunsmith Shop Workbench + Live Firing Range, Mythic Forge, Jury-Rigger,
-// Boss Draft, Foundry Meta-Tree, #gun= Blueprint Showcase, and localStorage Save.
+// Main Application Controller for SHOOT BIG GUNS v2.0.
+// Manages Title Screen, 60Hz Fixed-Step Combat, Mobile & Desktop Controls,
+// Archero-Style Post-Wave 3-Card Draft, Visually Wired Gunsmith Workbench +
+// 1-Tap Auto-Sort + 1-Tap Socketing, Ship Chips, Pact Threats, Boss Draft,
+// Foundry Meta-Tree, #gun= Blueprint Showcase, and localStorage Save.
 
 import {
     BUS_SLOTS, RARITIES, CHASSIS, CHASSIS_MAP, FOUNDRY_PATHS, ASCENSIONS,
-    AUGMENTS, getItemDef, getAugmentDef,
+    AUGMENTS, ENEMY_THREAT_INFO, getItemDef, getAugmentDef, getChipDef,
 } from './catalog.js';
 import {
     dailyNumber, dailySeed, dateKey, newFreeSeed, randomFor,
     encodeGunBlueprint, decodeGunBlueprint,
 } from './prng.js';
 import {
-    makeItemInstance, findMergeTarget, mergeIntoSlot,
+    makeItemInstance, findMergeTarget, mergeIntoSlot, countChips,
     availableMythicRecipes, forgeMythic, applySocketTool, compileFiringBus,
+    autoOptimizeBus, previewItemDelta, previewAugmentDelta,
 } from './gun-engine.js';
 import {
-    initialTelemetry, buildArchitectPlan, rollShopStock, rollBossDraft,
+    initialTelemetry, buildArchitectPlan, rollWaveDraft, rollShopStock, rollBossDraft,
 } from './architect.js';
 import { SynthAudio } from './audio.js';
 import { ArenaSim } from './sim.js';
 import { ArenaRenderer } from './renderer.js';
 
 const META_KEY = 'sbgMeta_v1';
-const RUN_KEY = 'sbgRun_v1';
+const RUN_KEY = 'sbgRun_v2';
 const SETTINGS_KEY = 'sbgSettings_v1';
 const DEV_MODE = new URLSearchParams(location.search).get('dev') === '1';
 
 const $ = (id) => document.getElementById(id);
 
-// --- PERSISTENCE -------------------------------------------------------------
 function defaultMeta() {
     return {
         cogs: 0,
@@ -53,35 +54,28 @@ function loadMeta() {
             foundry: { ...defaultMeta().foundry, ...(parsed.foundry || {}) },
             dailyRecords: parsed.dailyRecords || {},
         };
-    } catch {
-        return defaultMeta();
-    }
+    } catch { return defaultMeta(); }
 }
 
-function saveMeta(m) {
-    try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch {}
-}
+function saveMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch {} }
 
 function loadSettings() {
     try {
         const raw = localStorage.getItem(SETTINGS_KEY);
         return { volume: 0.55, shake: 1.0, bulletAlpha: 1.0, autoFire: true, ...(raw ? JSON.parse(raw) : {}) };
-    } catch {
-        return { volume: 0.55, shake: 1.0, bulletAlpha: 1.0, autoFire: true };
-    }
+    } catch { return { volume: 0.55, shake: 1.0, bulletAlpha: 1.0, autoFire: true }; }
 }
 
-function saveSettings(s) {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch {}
-}
+function saveSettings(s) { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch {} }
 
 function loadRun() {
     try {
         const raw = localStorage.getItem(RUN_KEY);
-        return raw ? JSON.parse(raw) : null;
-    } catch {
-        return null;
-    }
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed.shipChips)) parsed.shipChips = [];
+        return parsed;
+    } catch { return null; }
 }
 
 function saveRun(r) {
@@ -110,27 +104,25 @@ let attractSim = new ArenaSim({ width: 960, height: 540, testRange: true, audio:
 let rangeSim = new ArenaSim({ width: 760, height: 240, testRange: true, audio: null });
 let bpSim = new ArenaSim({ width: 760, height: 260, testRange: true, audio: null });
 
-let screen = 'title'; // 'title' | 'combat' | 'shop'
+let screen = 'title';
 let paused = false;
 let waveSettled = false;
-let run = null; // active run object
+let run = null;
 let activeBlueprint = null;
 
 // Shop workbench interaction state
 let selectedSlot = 0;
 let armedAugmentIdx = -1;
-let armedTool = null; // { id, cost }
+let armedTool = null;
 let lastSingleDps = 0;
 let dragFromSlot = -1;
 
-// Input state
 const keys = new Set();
 const pointer = {
     mouseX: 0, mouseY: 0, hasMouse: false, mouseDown: false,
     touchId: null, touchOriginX: 0, touchOriginY: 0, touchMoveX: 0, touchMoveY: 0,
 };
 
-// --- TOASTS ------------------------------------------------------------------
 function toast(msg, tone = '') {
     const el = document.createElement('div');
     el.className = `toast ${tone}`;
@@ -139,7 +131,6 @@ function toast(msg, tone = '') {
     setTimeout(() => el.remove(), 2600);
 }
 
-// --- SCREEN SWITCHING --------------------------------------------------------
 function showScreen(name) {
     screen = name;
     $('screen-title').classList.toggle('active', name === 'title');
@@ -152,7 +143,6 @@ function showScreen(name) {
     }
 }
 
-// --- ATTRACT BACKGROUND SETUP ------------------------------------------------
 function initAttractDemo() {
     const demoSlots = [
         makeItemInstance('twin_feed'),
@@ -166,11 +156,12 @@ function initAttractDemo() {
         slots: demoSlots,
         chassisId: 'vanguard',
         metaBonuses: {},
+        shipChips: [],
         plan: { cfg: { act: 1 }, isBoss: false },
     });
 }
 
-// --- NEW RUN CREATION --------------------------------------------------------
+// --- RUN LIFECYCLE -----------------------------------------------------------
 function createNewRun({ mode, seed, chassisId, ascensionTier, customSlots = null }) {
     const ch = CHASSIS_MAP[chassisId] || CHASSIS_MAP.vanguard;
     const starter = customSlots
@@ -179,9 +170,9 @@ function createNewRun({ mode, seed, chassisId, ascensionTier, customSlots = null
     while (starter.length < BUS_SLOTS) starter.push(null);
 
     const startScrap = 10 + (meta.foundry.economy || 0) * 6;
-    const r = {
-        version: 1,
-        mode, // 'daily' | 'free' | 'blueprint'
+    return {
+        version: 2,
+        mode,
         dateKey: mode === 'daily' ? dateKey() : null,
         seed,
         chassisId: ch.id,
@@ -189,12 +180,13 @@ function createNewRun({ mode, seed, chassisId, ascensionTier, customSlots = null
         act: 1,
         waveInAct: 1,
         isBoss: false,
-        phase: 'combat', // 'combat' | 'shop' | 'boss_draft'
+        phase: 'combat',
         scrap: startScrap,
         hull: ch.hull,
         maxHull: ch.hull,
         overdrive: 1,
         slots: starter,
+        shipChips: [...(ch.starterChips || [])],
         augmentTray: [],
         telemetry: initialTelemetry(),
         shopStock: null,
@@ -203,8 +195,9 @@ function createNewRun({ mode, seed, chassisId, ascensionTier, customSlots = null
         overclockedActs: {},
         activeBounty: false,
         nextPlan: null,
+        waveDraftChoices: null,
         bossDraftChoices: null,
-        waveHistory: [], // { label, stars }
+        waveHistory: [],
         totalDamageBySlot: [0, 0, 0, 0, 0, 0],
         peakMult: 1.0,
         peakDps: 0,
@@ -213,7 +206,6 @@ function createNewRun({ mode, seed, chassisId, ascensionTier, customSlots = null
         endless: false,
         devUsed: false,
     };
-    return r;
 }
 
 function stageLabel(act, waveInAct, isBoss) {
@@ -233,6 +225,17 @@ function startRunAndDeploy(opts) {
     deployCurrentWave();
 }
 
+function grantShipChip(chipId) {
+    const def = getChipDef(chipId);
+    if (!def || !run) return;
+    run.shipChips.push(chipId);
+    if (chipId === 'heart_core') {
+        run.maxHull += 1;
+        run.hull = Math.min(run.maxHull, run.hull + 1);
+    }
+    toast(`Installed ${def.icon} ${def.name}!`, 'mint');
+}
+
 function deployCurrentWave() {
     if (!run) return;
     paused = false;
@@ -242,9 +245,9 @@ function deployCurrentWave() {
     $('modal-boss-draft').classList.add('hidden');
     $('modal-recap').classList.add('hidden');
 
-    const plan = run.nextPlan || buildArchitectPlan(
+    const plan = buildArchitectPlan(
         run.seed, run.act, run.waveInAct, run.isBoss,
-        run.slots, run.telemetry, run.ascensionTier
+        run.slots, run.telemetry, run.ascensionTier, run.shipChips
     );
     run.nextPlan = plan;
     run.phase = 'combat';
@@ -265,11 +268,11 @@ function deployCurrentWave() {
         maxHull: run.maxHull,
         overdrive: run.overdrive,
         metaBonuses: meta.foundry,
+        shipChips: run.shipChips,
         plan,
         activeBounty: run.activeBounty ? plan.bounty : null,
     });
 
-    // Update static HUD labels
     $('hud-wave').textContent = stageLabel(run.act, run.waveInAct, run.isBoss);
     $('hud-bounty-tag').classList.toggle('hidden', !(run.activeBounty && plan.bounty));
     $('hud-caliber-mini').textContent = combatSim.compiled.caliber.label.split(' ')[0];
@@ -279,6 +282,8 @@ function deployCurrentWave() {
     showScreen('combat');
     if (run.isBoss) {
         toast(`WARNING: ${plan.counterLabel}`, 'danger');
+    } else if (plan.activeThreats?.length) {
+        toast(`PACT THREATS ACTIVE: ${plan.activeThreats.map(t => ENEMY_THREAT_INFO[t]?.label || t).join(' · ')}`, 'danger');
     } else if (run.activeBounty && plan.bounty) {
         toast(`BOUNTY ACTIVE: ${plan.bounty.name} (+$${plan.bounty.rewardScrap})`, 'gold');
     }
@@ -289,18 +294,17 @@ function handleCombatFinished() {
     if (waveSettled) return;
     waveSettled = true;
     paused = true;
+
     const res = combatSim.waveResult();
-    // Accumulate run stats
     for (let i = 0; i < BUS_SLOTS; i++) run.totalDamageBySlot[i] += res.damageBySlot[i] || 0;
     run.peakMult = Math.max(run.peakMult, res.peakMult);
     run.totalKills += res.kills;
-    const compiled = compileFiringBus(run.slots, meta.foundry);
+    const compiled = compileFiringBus(run.slots, meta.foundry, run.shipChips);
     run.peakDps = Math.max(run.peakDps, compiled.dps.single);
     run.hull = combatSim.player.hull;
     run.overdrive = combatSim.player.overdrive;
 
     if (!res.victory) {
-        // Defeat — settle Cogs & Daily record immediately before showing recap
         const defeatCogs = Math.max(1, Math.floor(run.act * 2));
         run.cogsEarned += defeatCogs;
         meta.cogs += defeatCogs;
@@ -311,7 +315,6 @@ function handleCombatFinished() {
         return;
     }
 
-    // Victory on this wave! Calculate interest before adding payout.
     const ch = CHASSIS_MAP[run.chassisId] || CHASSIS_MAP.vanguard;
     const interestCap = (ch.interestCap || 15) + (meta.foundry.economy || 0) * 4;
     const interest = Math.min(interestCap, Math.floor(run.scrap * 0.10));
@@ -323,7 +326,6 @@ function handleCombatFinished() {
     meta.cogs += res.cogs;
     run.waveHistory.push({ label: stageLabel(run.act, run.waveInAct, run.isBoss), stars: res.stars });
 
-    // Update Adaptive Architect telemetry
     run.telemetry.wavesCompleted += 1;
     run.telemetry.lastHullLost = res.hullLost;
     run.telemetry.avgMoveSpeed = res.avgMoveSpeed;
@@ -331,22 +333,20 @@ function handleCombatFinished() {
 
     const clearedAct3Boss = run.isBoss && run.act === 3 && !run.endless;
     if (clearedAct3Boss) {
-        // Unlock next Ascension tier!
         if (run.ascensionTier >= meta.unlockedAscension && meta.unlockedAscension < ASCENSIONS.length) {
             meta.unlockedAscension = run.ascensionTier + 1;
         }
         recordDailyIfEligible(true);
         saveMeta(meta);
-        // Save run in 'victory' state so Endless Overdrive can continue cleanly
         run.phase = 'victory';
         saveRun(run);
         showRecap(true);
         return;
     }
 
-    // Advance stage pointer & prepare next step BEFORE showing modal
     const wasBoss = run.isBoss;
     const finishedAct = run.act;
+    const finishedWave = run.waveInAct;
     const finishedLabel = stageLabel(run.act, run.waveInAct, run.isBoss);
     const next = nextStageOf(run.act, run.waveInAct, run.isBoss);
     run.act = next.act;
@@ -356,23 +356,26 @@ function handleCombatFinished() {
     run.rerollsThisShop = 0;
 
     if (wasBoss) {
-        // Repair Hull after Boss (full on Tier 1, +1 on Tier 2+)
         const healAmt = run.ascensionTier === 1 ? run.maxHull : 1;
         run.hull = Math.min(run.maxHull, run.hull + healAmt);
         run.bossDraftChoices = rollBossDraft(run.seed, finishedAct, run.ascensionTier);
         run.phase = 'boss_draft';
+        saveMeta(meta);
+        saveRun(run);
+        showBossDraftModal(finishedLabel, res, interest, partBonus);
     } else {
+        run.waveDraftChoices = rollWaveDraft(run.seed, finishedAct, finishedWave, run.slots, run.shipChips, run.ascensionTier);
         prepareShopForRun();
+        run.phase = 'wave_draft';
+        saveMeta(meta);
+        saveRun(run);
+        showArcheroWaveDraftModal(finishedLabel, res, interest);
     }
-
-    saveMeta(meta);
-    saveRun(run);
-    showWaveClearModal(finishedLabel, res, interest, partBonus, wasBoss);
 }
 
 function recordDailyIfEligible(won) {
     if (!run || run.mode !== 'daily' || run.devUsed || !run.dateKey) return;
-    if (meta.dailyRecords[run.dateKey]) return; // first finish is the official daily record
+    if (meta.dailyRecords[run.dateKey]) return;
     meta.dailyRecords[run.dateKey] = {
         won,
         act: run.act,
@@ -387,61 +390,169 @@ function prepareShopForRun() {
     const prevLocked = run.shopStock ? {
         items: run.shopStock.items.map(it => (it.locked && !it.sold ? it : null)),
         augments: run.shopStock.augments.map(a => (a.locked && !a.sold ? a : null)),
+        chip: run.shopStock.chip && run.shopStock.chip.locked && !run.shopStock.chip.sold ? run.shopStock.chip : null,
         tool: run.shopStock.tool && run.shopStock.tool.locked && !run.shopStock.tool.sold ? run.shopStock.tool : null,
     } : {};
     run.shopStock = rollShopStock(
         run.seed, run.shopKey, run.rerollsThisShop,
-        run.act, run.ascensionTier, meta.foundry, prevLocked
+        run.act, run.ascensionTier, meta.foundry, prevLocked, run.shipChips
     );
     run.nextPlan = buildArchitectPlan(
         run.seed, run.act, run.waveInAct, run.isBoss,
-        run.slots, run.telemetry, run.ascensionTier
+        run.slots, run.telemetry, run.ascensionTier, run.shipChips
     );
     selectedSlot = run.slots.findIndex(Boolean);
     if (selectedSlot < 0) selectedSlot = 0;
-    armedAugmentIdx = -1;
+    if (run.augmentTray.length > 0) armedAugmentIdx = run.augmentTray.length - 1;
+    else armedAugmentIdx = -1;
     armedTool = null;
 }
 
-function showWaveClearModal(label, res, interest, partBonus, wasBoss) {
-    $('wc-eyebrow').textContent = `${label} CLEARED`;
+// --- ARCHERO-STYLE POST-WAVE 3-CARD DRAFT MODAL ------------------------------
+function showArcheroWaveDraftModal(label, res, interest) {
+    $('wc-eyebrow').textContent = `${label} CLEARED · KILLS ${res.kills}/${res.quota}`;
+    $('wc-title').textContent = 'PICK 1 FREE POWER-UP';
     $('wc-stars').textContent = '★'.repeat(res.stars) + '☆'.repeat(3 - res.stars);
-    const rows = [
-        ['Base Wave Bounty', `+$${res.baseScrap}`],
-        ['Geom Harvest Bonus', `+$${res.geomBonus}`],
-    ];
-    if (res.beaconBonus) rows.push(['Override Beacon Capture', `+$${res.beaconBonus}`]);
-    if (res.speedBonus) rows.push(['Speed Clear Bonus', `+$${res.speedBonus}`]);
-    if (res.bountyScrap) rows.push(['Bounty Contract Payout', `+$${res.bountyScrap}`]);
-    if (partBonus) rows.push(['Boss Facet Shatter Bonus', `+$${partBonus}`]);
-    if (interest) rows.push(['Saved Scrap Interest (10%)', `+$${interest}`]);
-    rows.push(['Foundry Cogs Banked', `+${res.cogs} ⚙`]);
-    const total = res.totalScrap + interest + partBonus;
 
-    $('wc-breakdown').innerHTML = rows.map(([k, v]) => `
-        <div class="bd-row"><span>${k}</span><span class="mono">${v}</span></div>
-    `).join('') + `<div class="bd-row total"><span>TOTAL SCRAP EARNED</span><span class="mono">+$${total}</span></div>`;
+    const pills = [
+        `<span class="payout-pill gold">+$${res.totalScrap + interest} SCRAP</span>`,
+        interest ? `<span class="payout-pill mint">+$${interest} INTEREST</span>` : '',
+        res.beaconBonus ? `<span class="payout-pill gold">+$${res.beaconBonus} BEACON</span>` : '',
+        res.bountyScrap ? `<span class="payout-pill gold">+$${res.bountyScrap} BOUNTY</span>` : '',
+        `<span class="payout-pill">+${res.cogs} ⚙ COGS</span>`,
+    ].filter(Boolean);
+    $('wc-payout-strip').innerHTML = pills.join('');
 
-    $('btn-wc-next').textContent = wasBoss ? 'CLAIM BOSS AUGMENT DRAFT →' : 'ENTER GUNSMITH SHOP →';
-    $('btn-wc-next').onclick = () => {
+    const choices = run.waveDraftChoices || [];
+    $('wc-draft-cards').innerHTML = choices.map((c, idx) => {
+        if (c.type === 'item') {
+            const def = getItemDef(c.id);
+            const prev = previewItemDelta(run.slots, c.id, meta.foundry, run.shipChips);
+            const roleCol = def.kind === 'weapon' ? '#57f2ff' : '#c06bff';
+            const roleLbl = def.kind === 'weapon' ? '🔵 GUN' : '🟣 MOD';
+            const footRight = prev.isMerge
+                ? `<span class="merge-badge">AUTO-MERGE!</span>`
+                : prev.full
+                    ? `<span class="muted-xs">SLOTS FULL (+$14)</span>`
+                    : `<span class="dps-preview">DPS ${prev.pct >= 0 ? '+' : ''}${prev.pct}%</span>`;
+            return `
+                <button class="archero-card" data-wcdraft="${idx}" style="border-color:${roleCol}">
+                    <div>
+                        <span class="badge" style="color:${roleCol};border-color:${roleCol}">${roleLbl}</span>
+                        <div class="archero-icon" style="color:${def.color}">${def.icon}</div>
+                        <div class="archero-name">${def.name}</div>
+                        <div class="archero-desc">${def.desc}</div>
+                    </div>
+                    <div class="archero-foot">
+                        <span class="muted-xs">FREE DRAFT</span>
+                        ${footRight}
+                    </div>
+                </button>
+            `;
+        }
+        if (c.type === 'chip') {
+            const def = getChipDef(c.id);
+            const owned = countChips(run.shipChips)[c.id] || 0;
+            return `
+                <button class="archero-card" data-wcdraft="${idx}" style="border-color:#52ffb8">
+                    <div>
+                        <span class="badge" style="color:#52ffb8;border-color:#52ffb8">🟢 SHIP CHIP · ${def.tag}</span>
+                        <div class="archero-icon" style="color:${def.color}">${def.icon}</div>
+                        <div class="archero-name">${def.name} ${owned ? `×${owned + 1}` : ''}</div>
+                        <div class="archero-desc">${def.desc}</div>
+                    </div>
+                    <div class="archero-foot">
+                        <span style="color:#52ffb8">PASSIVE UPGRADE</span>
+                        <span class="muted-xs">INSTANT</span>
+                    </div>
+                </button>
+            `;
+        }
+        // Augment or Enemy-Buffing Pact!
+        const def = getAugmentDef(c.id);
+        const rar = RARITIES[c.rarity] || RARITIES.common;
+        const prev = previewAugmentDelta(run.slots, c, meta.foundry, run.shipChips);
+        const isPact = def.corrupted;
+        return `
+            <button class="archero-card" data-wcdraft="${idx}" style="border-color:${rar.color}">
+                <div>
+                    <span class="badge" style="color:${rar.color};border-color:${rar.color}">${isPact ? '🔴 PACT AUGMENT' : `🟡 ${rar.label.toUpperCase()} AUGMENT`}</span>
+                    <div class="archero-icon" style="color:${rar.color}">${def.icon}</div>
+                    <div class="archero-name">${def.name}</div>
+                    <div class="archero-desc">${def.desc}</div>
+                    ${def.threatLabel ? `<div class="threat-strip">⚠ ${def.threatLabel}</div>` : ''}
+                </div>
+                <div class="archero-foot">
+                    <span style="color:${rar.color}">1-TAP SOCKET</span>
+                    ${prev.pct > 0 ? `<span class="dps-preview">+${prev.pct}% DPS</span>` : '<span class="muted-xs">UTILITY</span>'}
+                </div>
+            </button>
+        `;
+    }).join('');
+
+    $('wc-draft-cards').querySelectorAll('[data-wcdraft]').forEach(btn => {
+        btn.onclick = () => {
+            const pick = choices[Number(btn.dataset.wcdraft)];
+            if (pick.type === 'item') {
+                const mergeIdx = findMergeTarget(run.slots, pick.id);
+                if (mergeIdx >= 0) {
+                    mergeIntoSlot(run.slots, mergeIdx);
+                    toast(`Drafted & MERGED ${getItemDef(pick.id).name} → T${run.slots[mergeIdx].tier}!`, 'gold');
+                } else {
+                    const emptyIdx = run.slots.findIndex(s => s === null);
+                    if (emptyIdx >= 0) {
+                        run.slots[emptyIdx] = makeItemInstance(pick.id, { sockets: pick.sockets });
+                        toast(`Mounted ${getItemDef(pick.id).name} on your Gun!`, 'mint');
+                    } else {
+                        run.scrap += 14;
+                        toast('Bus full — converted draft into +$14 Scrap!', 'gold');
+                    }
+                }
+            } else if (pick.type === 'chip') {
+                grantShipChip(pick.id);
+            } else {
+                run.augmentTray.push({ id: pick.id, rarity: pick.rarity, purified: false });
+                armedAugmentIdx = run.augmentTray.length - 1;
+                toast(`Drafted ${getAugmentDef(pick.id).name} — tap any glowing Slot to socket!`, 'gold');
+            }
+            run.waveDraftChoices = null;
+            run.phase = 'shop';
+            saveRun(run);
+            audio.playShopBuy(true);
+            $('modal-wave-clear').classList.add('hidden');
+            showScreen('shop');
+        };
+    });
+
+    $('btn-wc-skip').onclick = () => {
+        run.scrap += 12;
+        run.waveDraftChoices = null;
+        run.phase = 'shop';
+        saveRun(run);
+        audio.playShopBuy(false);
+        toast('Skipped draft for +$12 Scrap!', 'gold');
         $('modal-wave-clear').classList.add('hidden');
-        if (wasBoss) showBossDraftModal();
-        else showScreen('shop');
+        showScreen('shop');
     };
+
     $('modal-wave-clear').classList.remove('hidden');
 }
 
-function showBossDraftModal() {
+function showBossDraftModal(label = '', res = null, interest = 0, partBonus = 0) {
     if (!run || !run.bossDraftChoices) return;
-    $('boss-draft-title').textContent = `CHOOSE YOUR ACT ${Math.max(1, run.act - 1)} BOSS AUGMENT`;
+    $('boss-draft-title').textContent = `ACT ${Math.max(1, run.act - 1)} BOSS SHATTERED — PICK 1 AUGMENT`;
+    if (res) {
+        toast(`BOSS HAUL: +$${res.totalScrap + interest + partBonus} Scrap & +${res.cogs} Cogs!`, 'gold');
+    }
     $('boss-draft-cards').innerHTML = run.bossDraftChoices.map((choice, idx) => {
         const def = getAugmentDef(choice.id);
         const rar = RARITIES[choice.rarity] || RARITIES.rare;
         return `
             <button class="draft-card" data-draft="${idx}" style="border-color:${rar.color}">
-                <span class="badge" style="color:${rar.color};border-color:${rar.color}">${rar.label.toUpperCase()}</span>
+                <span class="badge" style="color:${rar.color};border-color:${rar.color}">${def.corrupted ? '🔴 PACT' : rar.label.toUpperCase()}</span>
                 <strong style="font-size:1.05rem">${def.icon} ${def.name}</strong>
                 <span class="muted-sm">${def.desc}</span>
+                ${def.threatLabel ? `<div class="threat-strip">⚠ ${def.threatLabel}</div>` : ''}
             </button>
         `;
     }).join('');
@@ -451,9 +562,10 @@ function showBossDraftModal() {
             run.augmentTray.push({ ...pick });
             run.bossDraftChoices = null;
             prepareShopForRun();
+            armedAugmentIdx = run.augmentTray.length - 1;
             saveRun(run);
             audio.playShopBuy(true);
-            toast(`Added ${getAugmentDef(pick.id).name} to Augment Tray!`, 'gold');
+            toast(`Armed ${getAugmentDef(pick.id).name} — tap any Slot to socket!`, 'gold');
             $('modal-boss-draft').classList.add('hidden');
             showScreen('shop');
         };
@@ -461,9 +573,9 @@ function showBossDraftModal() {
     $('modal-boss-draft').classList.remove('hidden');
 }
 
-// --- RUN RECAP & ENDLESS OVERDRIVE -------------------------------------------
+// --- RUN RECAP ---------------------------------------------------------------
 function showRecap(won) {
-    const compiled = compileFiringBus(run.slots, meta.foundry);
+    const compiled = compileFiringBus(run.slots, meta.foundry, run.shipChips);
     $('recap-eyebrow').textContent = run.mode === 'daily' ? `DAILY RUN #${dailyNumber(run.dateKey)}` : 'FREE PLAY RUN';
     $('recap-title').textContent = won
         ? (run.endless ? `ENDLESS RUN ENDED — ACT ${run.act}` : 'VICTORY — OMNIGON CORE SHATTERED!')
@@ -479,7 +591,6 @@ function showRecap(won) {
         <div class="stat-box"><span class="lbl">COGS EARNED</span><strong class="accent-gold">+${run.cogsEarned} ⚙</strong></div>
     `;
 
-    // Per-Slot Damage Breakdown bar chart
     const maxSlotDmg = Math.max(1, ...run.totalDamageBySlot);
     $('recap-dps-bars').innerHTML = run.slots.map((s, i) => {
         const def = s ? getItemDef(s.id) : null;
@@ -500,7 +611,7 @@ function showRecap(won) {
     $('modal-recap').classList.remove('hidden');
 }
 
-// --- TITLE SCREEN RENDERING --------------------------------------------------
+// --- TITLE SCREEN ------------------------------------------------------------
 function renderTitle() {
     const saved = loadRun();
     const canContinue = saved && saved.phase !== 'victory';
@@ -521,7 +632,6 @@ function renderTitle() {
     const spentRanks = Object.values(meta.foundry).reduce((a, b) => a + b, 0);
     $('foundry-spent').textContent = `${spentRanks}/25`;
 
-    // Chassis Cards
     $('chassis-grid').innerHTML = CHASSIS.map(ch => {
         const unlocked = meta.unlockedChassis.includes(ch.id);
         const sel = meta.selectedChassis === ch.id;
@@ -565,7 +675,6 @@ function renderTitle() {
         };
     });
 
-    // Ascension Pills
     const asc = ASCENSIONS[meta.selectedAscension - 1] || ASCENSIONS[0];
     $('asc-badge').textContent = `TIER ${asc.tier} · ${asc.name.toUpperCase()}`;
     $('asc-desc').textContent = asc.desc;
@@ -583,7 +692,6 @@ function renderTitle() {
     });
 }
 
-// --- FOUNDRY META-TREE -------------------------------------------------------
 function renderFoundry() {
     $('foundry-cogs').textContent = `⚙ ${meta.cogs} AVAILABLE`;
     $('foundry-list').innerHTML = FOUNDRY_PATHS.map(p => {
@@ -603,7 +711,6 @@ function renderFoundry() {
             </div>
         `;
     }).join('');
-
     $('foundry-list').querySelectorAll('[data-upgrade-path]').forEach(btn => {
         btn.onclick = () => {
             const id = btn.dataset.upgradePath;
@@ -622,22 +729,22 @@ function renderFoundry() {
 // --- SHOP WORKBENCH & LIVE FIRING RANGE --------------------------------------
 function syncTestRange(showDelta = true) {
     if (!run) return;
-    const compiled = compileFiringBus(run.slots, meta.foundry);
+    const compiled = compileFiringBus(run.slots, meta.foundry, run.shipChips);
     if (!rangeSim.plan) {
         rangeSim.startWave({
             slots: run.slots,
             chassisId: run.chassisId,
             metaBonuses: meta.foundry,
+            shipChips: run.shipChips,
             plan: { cfg: { act: run.act }, isBoss: false },
         });
     } else {
-        rangeSim.updateTestRangeLoadout(run.slots, run.chassisId, meta.foundry);
+        rangeSim.updateTestRangeLoadout(run.slots, run.chassisId, meta.foundry, run.shipChips);
     }
 
-    // Recompute Architect Forecast dynamically as player modifies their gun!
     run.nextPlan = buildArchitectPlan(
         run.seed, run.act, run.waveInAct, run.isBoss,
-        run.slots, run.telemetry, run.ascensionTier
+        run.slots, run.telemetry, run.ascensionTier, run.shipChips
     );
 
     const cal = compiled.caliber;
@@ -663,7 +770,7 @@ function syncTestRange(showDelta = true) {
 
 function renderShop() {
     if (!run) return;
-    const compiled = compileFiringBus(run.slots, meta.foundry);
+    const compiled = compileFiringBus(run.slots, meta.foundry, run.shipChips);
     const ch = CHASSIS_MAP[run.chassisId] || CHASSIS_MAP.vanguard;
     const interestCap = (ch.interestCap || 15) + (meta.foundry.economy || 0) * 4;
     const nextInterest = Math.min(interestCap, Math.floor(run.scrap * 0.10));
@@ -674,11 +781,29 @@ function renderShop() {
     $('shop-hull').textContent = '♥'.repeat(run.hull) + '♡'.repeat(Math.max(0, run.maxHull - run.hull));
     $('btn-deploy').textContent = `DEPLOY ${stageLabel(run.act, run.waveInAct, run.isBoss)} →`;
 
-    // Mode hint banner when Augment or Tool is armed
+    // Active Ship Chips & Enemy Threat Strip
+    const chipEl = $('chip-strip');
+    const cCounts = countChips(run.shipChips);
+    const chipPills = Object.entries(cCounts).map(([id, cnt]) => {
+        const d = getChipDef(id);
+        return d ? `<span class="chip-pill" style="color:${d.color}" title="${d.desc}">${d.icon} ${d.short}${cnt > 1 ? ` ×${cnt}` : ''}</span>` : '';
+    });
+    const threatPills = compiled.activeThreats.map(t => {
+        const info = ENEMY_THREAT_INFO[t];
+        return `<span class="chip-pill threat-pill" title="${info?.desc || ''}">⚠ ${info?.label || t}</span>`;
+    });
+    if (chipPills.length || threatPills.length) {
+        chipEl.classList.remove('hidden');
+        chipEl.innerHTML = [...chipPills, ...threatPills].join('');
+    } else {
+        chipEl.classList.add('hidden');
+    }
+
+    // Mode hint banner
     const modeHint = $('bus-mode-hint');
     if (armedAugmentIdx >= 0 && run.augmentTray[armedAugmentIdx]) {
         const aDef = getAugmentDef(run.augmentTray[armedAugmentIdx].id);
-        modeHint.textContent = `TAP SLOT TO SOCKET ${aDef.name.toUpperCase()}`;
+        modeHint.textContent = `TAP A GLOWING SLOT FOR ${aDef.name.toUpperCase()}`;
         modeHint.classList.remove('hidden');
     } else if (armedTool) {
         modeHint.textContent = `TAP SLOT TO USE ${armedTool.name.toUpperCase()}`;
@@ -687,7 +812,7 @@ function renderShop() {
         modeHint.classList.add('hidden');
     }
 
-    // Mythic Forge Banner
+    // Mythic Forge Banner (Progressive: appears whenever a recipe is ready!)
     const recipes = availableMythicRecipes(run.slots);
     const mythEl = $('mythic-banner');
     if (recipes.length) {
@@ -718,7 +843,7 @@ function renderShop() {
         mythEl.classList.add('hidden');
     }
 
-    // 6-Slot Firing Bus Grid
+    // 6-Slot Firing Bus Grid with Dead-Slot Warnings & 1-Tap Socket CTAs!
     const busGrid = $('bus-grid');
     busGrid.innerHTML = run.slots.map((s, i) => {
         const def = s ? getItemDef(s.id) : null;
@@ -727,6 +852,7 @@ function renderShop() {
         const isSel = selectedSlot === i;
         const canTargetAug = armedAugmentIdx >= 0 && s && s.augments.length < s.sockets;
         const canTargetTool = !!armedTool && !!s;
+        const deadHint = compiled.deadSlots[i];
         const slotDps = compiled.dps.bySlot[i];
 
         if (!s || !def) {
@@ -736,9 +862,7 @@ function renderShop() {
                         <span>S${i + 1}</span>
                         ${roleLbl ? `<span class="slot-role ${role}">${roleLbl}</span>` : ''}
                     </div>
-                    <div class="slot-mid">
-                        <span class="muted-xs">EMPTY</span>
-                    </div>
+                    <div class="slot-mid"><span class="muted-xs">EMPTY</span></div>
                     <div class="slot-bottom"><span class="muted-xs">—</span></div>
                 </div>
             `;
@@ -752,10 +876,10 @@ function renderShop() {
         }).join('');
 
         return `
-            <div class="slot-card ${role} ${isSel ? 'selected' : ''} ${(canTargetAug || canTargetTool) ? 'targetable' : ''}"
+            <div class="slot-card ${role} ${isSel ? 'selected' : ''} ${(canTargetAug || canTargetTool) ? 'targetable' : ''} ${deadHint ? 'dead-slot' : ''}"
                  data-slot="${i}" draggable="true" style="border-color:${isSel ? '#ffd147' : def.color + '66'}">
                 <div class="slot-top">
-                    <span>S${i + 1}</span>
+                    <span>S${i + 1} ${def.kind === 'weapon' ? '🔵' : '🟣'}</span>
                     ${roleLbl ? `<span class="slot-role ${role}">${roleLbl}</span>` : `<span class="tier-stars">${'★'.repeat(s.tier || 1)}</span>`}
                 </div>
                 <div class="slot-mid">
@@ -766,6 +890,8 @@ function renderShop() {
                         ${roleLbl ? `<span class="tier-stars">${'★'.repeat(s.tier || 1)}</span>` : ''}
                         ${s.overclocked ? '<span class="oc-tag">OC</span>' : ''}
                     </div>
+                    ${deadHint ? `<div class="dead-warn">⚠ ${deadHint}</div>` : ''}
+                    ${canTargetAug ? '<div class="socket-cta">TAP TO SOCKET</div>' : ''}
                 </div>
                 <div class="slot-bottom">
                     <div class="socket-row">${pips}</div>
@@ -775,36 +901,40 @@ function renderShop() {
         `;
     }).join('');
 
-    // Wire Bus slot clicks & desktop drag-and-drop
     busGrid.querySelectorAll('[data-slot]').forEach(card => {
         const idx = Number(card.dataset.slot);
         card.onclick = () => handleSlotClick(idx);
-        card.ondragstart = (e) => {
-            dragFromSlot = idx;
-            e.dataTransfer.effectAllowed = 'move';
-        };
-        card.ondragover = (e) => {
-            e.preventDefault();
-            card.classList.add('drag-over');
-        };
+        card.ondragstart = (e) => { dragFromSlot = idx; e.dataTransfer.effectAllowed = 'move'; };
+        card.ondragover = (e) => { e.preventDefault(); card.classList.add('drag-over'); };
         card.ondragleave = () => card.classList.remove('drag-over');
         card.ondrop = (e) => {
             e.preventDefault();
             card.classList.remove('drag-over');
-            if (dragFromSlot >= 0 && dragFromSlot !== idx) {
-                swapSlots(dragFromSlot, idx);
-            }
+            if (dragFromSlot >= 0 && dragFromSlot !== idx) swapSlots(dragFromSlot, idx);
             dragFromSlot = -1;
         };
     });
 
-    // Selected Slot Inspector + Jury-Rigger Bench
-    renderInspector();
+    // Visual Wiring Summary Strip (shows exact active Left -> Right signal paths!)
+    const wiringEl = $('bus-wiring');
+    if (compiled.slotLinks.length) {
+        wiringEl.innerHTML = compiled.slotLinks.map(lk => {
+            const fromDef = run.slots[lk.from] ? getItemDef(run.slots[lk.from].id) : null;
+            const toDef = run.slots[lk.to] ? getItemDef(run.slots[lk.to].id) : null;
+            if (!fromDef || !toDef) return '';
+            const arrow = lk.kind === 'trigger' ? '⚡→' : lk.kind === 'adjacent' ? '←→' : lk.kind === 'loop' ? '↺→' : lk.kind === 'downstream' ? '⇉' : '→';
+            return `<span class="wire-pill ${lk.kind}">S${lk.from + 1} ${fromDef.short} ${arrow} S${lk.to + 1} ${toDef.short}</span>`;
+        }).join('');
+    } else {
+        wiringEl.innerHTML = '<span class="muted-xs">Add Modifiers (🟣) to the LEFT of Guns (🔵) to wire combo chains!</span>';
+    }
 
-    // Augment Tray
-    $('tray-count').textContent = `${run.augmentTray.length} held`;
-    $('augment-tray').innerHTML = run.augmentTray.length
-        ? run.augmentTray.map((aug, i) => {
+    // Compact Augment Tray (Hidden when empty to keep Shop super clean!)
+    const traySec = $('tray-section');
+    if (run.augmentTray.length > 0) {
+        traySec.classList.remove('hidden');
+        $('tray-count').textContent = `${run.augmentTray.length} ready`;
+        $('augment-tray').innerHTML = run.augmentTray.map((aug, i) => {
             const def = getAugmentDef(aug.id);
             const rar = RARITIES[aug.rarity] || RARITIES.common;
             const armed = armedAugmentIdx === i;
@@ -812,25 +942,24 @@ function renderShop() {
                 <button class="tray-item ${armed ? 'armed' : ''}" data-tray="${i}" style="border-color:${rar.color}">
                     <span>${def.icon}</span>
                     <span>${def.name}</span>
-                    <span class="mono" style="font-size:0.68rem;color:${rar.color}">${rar.label[0]}</span>
+                    <span class="mono" style="font-size:0.68rem;color:${rar.color}">${def.corrupted ? 'PACT' : rar.label[0]}</span>
                 </button>
             `;
-        }).join('')
-        : '<span class="muted-xs">No loose Augments. Buy one below or defeat an Act Boss!</span>';
+        }).join('');
+        $('augment-tray').querySelectorAll('[data-tray]').forEach(btn => {
+            btn.onclick = () => {
+                const i = Number(btn.dataset.tray);
+                armedTool = null;
+                armedAugmentIdx = armedAugmentIdx === i ? -1 : i;
+                renderShop();
+            };
+        });
+    } else {
+        traySec.classList.add('hidden');
+    }
 
-    $('augment-tray').querySelectorAll('[data-tray]').forEach(btn => {
-        btn.onclick = () => {
-            const i = Number(btn.dataset.tray);
-            armedTool = null;
-            armedAugmentIdx = armedAugmentIdx === i ? -1 : i;
-            renderShop();
-        };
-    });
-
-    // Shop Stock (4 items + 2 augments + 1 tool)
+    renderInspector();
     renderShopStock();
-
-    // Architect Forecast & Bounty Contract
     renderForecast();
 }
 
@@ -844,14 +973,13 @@ function swapSlots(a, b) {
 }
 
 function handleSlotClick(idx) {
-    // 1. Socket armed Augment
     if (armedAugmentIdx >= 0 && run.augmentTray[armedAugmentIdx]) {
         const s = run.slots[idx];
-        if (!s) { toast('Cannot socket an empty slot!', 'danger'); audio.playError(); return; }
-        if (s.augments.length >= s.sockets) { toast('No free sockets here! Drill a Socket or use Extractor.', 'danger'); audio.playError(); return; }
+        if (!s) { toast('Tap a mounted Gun or Mod to socket!', 'danger'); audio.playError(); return; }
+        if (s.augments.length >= s.sockets) { toast('No free sockets on this slot! Pick another or Drill a Socket.', 'danger'); audio.playError(); return; }
         const aug = run.augmentTray.splice(armedAugmentIdx, 1)[0];
         s.augments.push(aug);
-        armedAugmentIdx = -1;
+        armedAugmentIdx = run.augmentTray.length ? run.augmentTray.length - 1 : -1;
         selectedSlot = idx;
         saveRun(run);
         audio.playShopBuy(true);
@@ -861,18 +989,11 @@ function handleSlotClick(idx) {
         return;
     }
 
-    // 2. Apply armed Socket Tool
     if (armedTool) {
         const res = applySocketTool(armedTool.id, run.slots, idx, 0, run.augmentTray);
-        if (!res.ok) {
-            toast(res.reason, 'danger');
-            audio.playError();
-            return;
-        }
+        if (!res.ok) { toast(res.reason, 'danger'); audio.playError(); return; }
         run.scrap -= armedTool.cost;
-        if (run.shopStock?.tool && run.shopStock.tool.id === armedTool.id) {
-            run.shopStock.tool.sold = true;
-        }
+        if (run.shopStock?.tool && run.shopStock.tool.id === armedTool.id) run.shopStock.tool.sold = true;
         armedTool = null;
         selectedSlot = idx;
         saveRun(run);
@@ -883,7 +1004,6 @@ function handleSlotClick(idx) {
         return;
     }
 
-    // 3. Normal select
     selectedSlot = idx;
     renderShop();
 }
@@ -892,11 +1012,12 @@ function renderInspector() {
     const el = $('slot-inspector');
     const s = run.slots[selectedSlot];
     if (!s) {
-        el.innerHTML = `<div class="inspector-empty">Slot ${selectedSlot + 1} is empty. Buy a Weapon or Modifier below to mount it here!</div>`;
+        el.innerHTML = `<div class="inspector-empty">Slot ${selectedSlot + 1} is empty. Buy a 🔵 Gun or 🟣 Mod below to mount it!</div>`;
         return;
     }
     const def = getItemDef(s.id);
     const sellValue = Math.max(4, Math.round(def.cost * 0.5 * (s.tier || 1)));
+    const showJuryRigger = run.act >= 2 || run.ascensionTier >= 2;
     const canOverclock = !s.overclocked && !run.overclockedActs[run.act] && run.scrap >= 18;
     const canDrill = s.sockets < 4 && run.scrap >= 20;
 
@@ -923,8 +1044,8 @@ function renderInspector() {
             <div class="inspector-actions">
                 <button class="btn btn-sm" id="btn-shift-left" ${selectedSlot === 0 ? 'disabled' : ''}>◀ LEFT</button>
                 <button class="btn btn-sm" id="btn-shift-right" ${selectedSlot === BUS_SLOTS - 1 ? 'disabled' : ''}>RIGHT ▶</button>
-                <button class="btn btn-gold btn-sm" id="btn-overclock" ${canOverclock ? '' : 'disabled'} title="+40% output (1/Act, 25% Corrupted quirk)">⚡ OC ($18)</button>
-                <button class="btn btn-cyan btn-sm" id="btn-drill" ${canDrill ? '' : 'disabled'} title="Add +1 Augment Socket (max 4)">⊕ SOCKET ($20)</button>
+                ${showJuryRigger ? `<button class="btn btn-gold btn-sm" id="btn-overclock" ${canOverclock ? '' : 'disabled'} title="+40% output (1/Act, 25% Pact quirk)">⚡ OC ($18)</button>` : ''}
+                ${showJuryRigger ? `<button class="btn btn-cyan btn-sm" id="btn-drill" ${canDrill ? '' : 'disabled'} title="Add +1 Augment Socket (max 4)">⊕ SOCKET ($20)</button>` : ''}
                 <button class="btn btn-danger btn-sm" id="btn-sell">SELL +$${sellValue}</button>
             </div>
         </div>
@@ -933,44 +1054,46 @@ function renderInspector() {
     $('btn-shift-left').onclick = () => { if (selectedSlot > 0) swapSlots(selectedSlot, selectedSlot - 1); };
     $('btn-shift-right').onclick = () => { if (selectedSlot < BUS_SLOTS - 1) swapSlots(selectedSlot, selectedSlot + 1); };
 
-    $('btn-overclock').onclick = () => {
-        if (!canOverclock) return;
-        run.scrap -= 18;
-        s.overclocked = true;
-        run.overclockedActs[run.act] = true;
-        // 25% Jury-Rigger chaos quirk: welds a Corrupted Augment!
-        const roll = randomFor(run.seed, 'overclock', run.act, selectedSlot);
-        if (roll < 0.25) {
-            const corruptedPool = AUGMENTS.filter(a => a.corrupted);
-            const pick = corruptedPool[Math.floor(randomFor(run.seed, 'oc-aug', run.act) * corruptedPool.length)];
-            const augObj = { id: pick.id, rarity: 'corrupted', purified: false };
-            if (s.augments.length < s.sockets) s.augments.push(augObj);
-            else run.augmentTray.push(augObj);
-            toast(`OVERCLOCKED +40%! Jury-Rig welded ${pick.name}!`, 'gold');
-        } else {
-            toast(`OVERCLOCKED ${def.name} (+40% output)!`, 'gold');
-        }
-        saveRun(run);
-        audio.playShopBuy(true);
-        syncTestRange(true);
-        renderShop();
-    };
+    if ($('btn-overclock')) {
+        $('btn-overclock').onclick = () => {
+            if (!canOverclock) return;
+            run.scrap -= 18;
+            s.overclocked = true;
+            run.overclockedActs[run.act] = true;
+            const roll = randomFor(run.seed, 'overclock', run.act, selectedSlot);
+            if (roll < 0.25) {
+                const pactPool = AUGMENTS.filter(a => a.corrupted);
+                const pick = pactPool[Math.floor(randomFor(run.seed, 'oc-aug', run.act) * pactPool.length)];
+                const augObj = { id: pick.id, rarity: 'corrupted', purified: false };
+                if (s.augments.length < s.sockets) s.augments.push(augObj);
+                else run.augmentTray.push(augObj);
+                toast(`OVERCLOCKED +40%! Welded Pact: ${pick.name}!`, 'gold');
+            } else {
+                toast(`OVERCLOCKED ${def.name} (+40% output)!`, 'gold');
+            }
+            saveRun(run);
+            audio.playShopBuy(true);
+            syncTestRange(true);
+            renderShop();
+        };
+    }
 
-    $('btn-drill').onclick = () => {
-        if (!canDrill) return;
-        run.scrap -= 20;
-        s.sockets = Math.min(4, s.sockets + 1);
-        saveRun(run);
-        audio.playShopBuy(true);
-        toast(`Drilled Socket #${s.sockets} into ${def.name}!`, 'mint');
-        renderShop();
-    };
+    if ($('btn-drill')) {
+        $('btn-drill').onclick = () => {
+            if (!canDrill) return;
+            run.scrap -= 20;
+            s.sockets = Math.min(4, s.sockets + 1);
+            saveRun(run);
+            audio.playShopBuy(true);
+            toast(`Drilled Socket #${s.sockets} into ${def.name}!`, 'mint');
+            renderShop();
+        };
+    }
 
     $('btn-sell').onclick = () => {
-        // Prevent selling the last remaining Weapon so player can never softlock!
         const weaponsLeft = run.slots.filter((sl, i) => sl && i !== selectedSlot && getItemDef(sl.id)?.kind === 'weapon').length;
         if (def.kind === 'weapon' && weaponsLeft === 0) {
-            toast('Keep at least 1 Weapon mounted!', 'danger');
+            toast('Keep at least 1 Gun mounted!', 'danger');
             audio.playError();
             return;
         }
@@ -979,7 +1102,7 @@ function renderInspector() {
         run.scrap += sellValue;
         saveRun(run);
         audio.playShopBuy(false);
-        toast(`Sold ${def.name} for +$${sellValue} (Augments returned to tray)`);
+        toast(`Sold ${def.name} for +$${sellValue}`);
         syncTestRange(true);
         renderShop();
     };
@@ -992,13 +1115,15 @@ function renderShopStock() {
     $('btn-reroll').textContent = `↻ REROLL ($${rerollCost})`;
     $('btn-reroll').disabled = run.scrap < rerollCost;
 
-    // 4 Weapons / Modifiers
+    // 3 Clean Guns / Mods with instant DPS Preview Badges!
     $('shop-items').innerHTML = stock.items.map((it, idx) => {
         const def = getItemDef(it.id);
         const mergeIdx = findMergeTarget(run.slots, it.id);
         const canMerge = mergeIdx >= 0;
         const hasSpace = run.slots.some(s => s === null);
         const canBuy = !it.sold && run.scrap >= it.cost && (canMerge || hasSpace);
+        const prev = !it.sold ? previewItemDelta(run.slots, it.id, meta.foundry, run.shipChips) : null;
+        const roleTag = def.kind === 'weapon' ? '🔵 GUN' : '🟣 MOD';
         return `
             <div class="shop-card ${it.sold ? 'sold' : ''} ${canMerge && !it.sold ? 'merge-ready' : ''}">
                 <div class="shop-card-top">
@@ -1011,11 +1136,14 @@ function renderShopStock() {
                         ${it.locked ? '🔒' : '🔓'}
                     </button>
                 </div>
-                <div class="shop-card-desc">${def.desc} <span class="muted-xs">(${it.sockets} sock)</span></div>
+                <div class="shop-card-desc">${def.desc}</div>
                 <div class="shop-card-foot">
-                    <span class="muted-xs">${def.kind.toUpperCase()}</span>
+                    <div style="display:flex;gap:5px;align-items:center">
+                        <span class="muted-xs">${roleTag}</span>
+                        ${prev && prev.pct > 0 ? `<span class="dps-preview">+${prev.pct}%</span>` : ''}
+                    </div>
                     <button class="btn btn-cyan btn-sm" data-buy-item="${idx}" ${canBuy ? '' : 'disabled'}>
-                        ${it.sold ? 'SOLD' : (canMerge ? `MERGE $${it.cost}` : `BUY $${it.cost}`)}
+                        ${it.sold ? 'SOLD' : (canMerge ? `MERGE $${it.cost}` : `$${it.cost}`)}
                     </button>
                 </div>
             </div>
@@ -1023,14 +1151,8 @@ function renderShopStock() {
     }).join('');
 
     $('shop-items').querySelectorAll('[data-lock-item]').forEach(b => {
-        b.onclick = () => {
-            const it = stock.items[Number(b.dataset.lockItem)];
-            it.locked = !it.locked;
-            saveRun(run);
-            renderShop();
-        };
+        b.onclick = () => { stock.items[Number(b.dataset.lockItem)].locked = !stock.items[Number(b.dataset.lockItem)].locked; saveRun(run); renderShop(); };
     });
-
     $('shop-items').querySelectorAll('[data-buy-item]').forEach(b => {
         b.onclick = () => {
             const it = stock.items[Number(b.dataset.buyItem)];
@@ -1059,13 +1181,13 @@ function renderShopStock() {
         };
     });
 
-    // 2 Augments
+    // 2 Augments / Enemy-Buffing Pacts
     $('shop-augments').innerHTML = stock.augments.map((a, idx) => {
         const def = getAugmentDef(a.id);
         const rar = RARITIES[a.rarity] || RARITIES.common;
         const canBuy = !a.sold && run.scrap >= a.cost;
         return `
-            <div class="shop-card ${a.sold ? 'sold' : ''}" style="border-color:${rar.color}66">
+            <div class="shop-card ${a.sold ? 'sold' : ''}" style="border-color:${rar.color}88">
                 <div class="shop-card-top">
                     <div class="shop-card-title">
                         <span style="color:${rar.color}">${def.icon} ${def.name}</span>
@@ -1073,8 +1195,9 @@ function renderShopStock() {
                     <button class="lock-btn ${a.locked ? 'locked' : ''}" data-lock-aug="${idx}">${a.locked ? '🔒' : '🔓'}</button>
                 </div>
                 <div class="shop-card-desc">${def.desc}</div>
+                ${def.threatLabel ? `<div class="threat-strip">⚠ ${def.threatLabel}</div>` : ''}
                 <div class="shop-card-foot">
-                    <span class="mono" style="font-size:0.68rem;color:${rar.color}">${rar.label.toUpperCase()}</span>
+                    <span class="mono" style="font-size:0.68rem;color:${rar.color}">${def.corrupted ? '🔴 PACT' : rar.label.toUpperCase()}</span>
                     <button class="btn btn-gold btn-sm" data-buy-aug="${idx}" ${canBuy ? '' : 'disabled'}>
                         ${a.sold ? 'SOLD' : `$${a.cost}`}
                     </button>
@@ -1084,12 +1207,7 @@ function renderShopStock() {
     }).join('');
 
     $('shop-augments').querySelectorAll('[data-lock-aug]').forEach(b => {
-        b.onclick = () => {
-            const a = stock.augments[Number(b.dataset.lockAug)];
-            a.locked = !a.locked;
-            saveRun(run);
-            renderShop();
-        };
+        b.onclick = () => { stock.augments[Number(b.dataset.lockAug)].locked = !stock.augments[Number(b.dataset.lockAug)].locked; saveRun(run); renderShop(); };
     });
     $('shop-augments').querySelectorAll('[data-buy-aug]').forEach(b => {
         b.onclick = () => {
@@ -1102,17 +1220,42 @@ function renderShopStock() {
             armedTool = null;
             saveRun(run);
             audio.playShopBuy(false);
-            toast(`Bought ${getAugmentDef(a.id).name} — tap a Slot to socket!`, 'mint');
+            toast(`Tap any glowing Slot to snap in ${getAugmentDef(a.id).name}!`, 'mint');
             renderShop();
         };
     });
 
-    // 1 Socket Tool
+    // Ship Chip + Utility Tool column
+    const extrasEl = $('shop-extras');
+    const blocks = [];
+    if (stock.chip) {
+        const c = stock.chip;
+        const cDef = getChipDef(c.id);
+        const canBuyChip = !c.sold && run.scrap >= c.cost;
+        blocks.push(`
+            <div class="shop-card ${c.sold ? 'sold' : ''}" style="border-color:rgba(82,255,184,0.55)">
+                <div class="shop-card-top">
+                    <div class="shop-card-title"><span style="color:${cDef.color}">${cDef.icon} ${cDef.name}</span></div>
+                </div>
+                <div class="shop-card-desc">${cDef.desc}</div>
+                <div class="shop-card-foot">
+                    <span class="muted-xs" style="color:#52ffb8">🟢 SHIP CHIP</span>
+                    <button class="btn btn-mint btn-sm" id="btn-buy-chip" ${canBuyChip ? '' : 'disabled'}>
+                        ${c.sold ? 'OWNED' : `$${c.cost}`}
+                    </button>
+                </div>
+            </div>
+        `);
+    }
+
     const tool = stock.tool;
     const isRepair = tool.id === 'repair';
+    const isBomb = tool.id === 'bomb_pack';
     const isArmed = armedTool && armedTool.id === tool.id;
-    const canBuyTool = !tool.sold && run.scrap >= tool.cost && (!isRepair || run.hull < run.maxHull);
-    $('shop-tool').innerHTML = `
+    const canBuyTool = !tool.sold && run.scrap >= tool.cost
+        && (!isRepair || run.hull < run.maxHull)
+        && (!isBomb || run.overdrive < 3);
+    blocks.push(`
         <div class="shop-card ${tool.sold ? 'sold' : ''}" style="border-color:${isArmed ? '#52ffb8' : 'rgba(87,242,255,0.35)'}">
             <div class="shop-card-top">
                 <div class="shop-card-title"><span>${tool.icon} ${tool.name}</span></div>
@@ -1120,12 +1263,27 @@ function renderShopStock() {
             <div class="shop-card-desc">${tool.desc}</div>
             <div class="shop-card-foot">
                 <span class="muted-xs">UTILITY</span>
-                <button class="btn btn-mint btn-sm" id="btn-use-tool" ${canBuyTool ? '' : 'disabled'}>
+                <button class="btn btn-cyan btn-sm" id="btn-use-tool" ${canBuyTool ? '' : 'disabled'}>
                     ${tool.sold ? 'USED' : (isArmed ? 'CANCEL' : `$${tool.cost}`)}
                 </button>
             </div>
         </div>
-    `;
+    `);
+    extrasEl.innerHTML = blocks.join('');
+
+    if ($('btn-buy-chip')) {
+        $('btn-buy-chip').onclick = () => {
+            const c = stock.chip;
+            if (!c || c.sold || run.scrap < c.cost) return;
+            run.scrap -= c.cost;
+            c.sold = true;
+            grantShipChip(c.id);
+            saveRun(run);
+            audio.playShopBuy(true);
+            syncTestRange(true);
+            renderShop();
+        };
+    }
     $('btn-use-tool').onclick = () => {
         if (!canBuyTool) return;
         if (isRepair) {
@@ -1135,6 +1293,16 @@ function renderShopStock() {
             saveRun(run);
             audio.playShopBuy(true);
             toast('Hull Patched (+1 ♥)!', 'mint');
+            renderShop();
+            return;
+        }
+        if (isBomb) {
+            run.scrap -= tool.cost;
+            run.overdrive = Math.min(3, run.overdrive + 1);
+            tool.sold = true;
+            saveRun(run);
+            audio.playShopBuy(true);
+            toast(`Stocked +1 Overdrive Bomb (×${run.overdrive})!`, 'gold');
             renderShop();
             return;
         }
@@ -1151,6 +1319,17 @@ function renderForecast() {
     $('forecast-counter').textContent = `INCOMING: ${plan.counterLabel}`;
     $('forecast-share').textContent = plan.isBoss ? 'BOSS WAVE' : `${plan.counterShare}% COUNTER`;
     $('forecast-mercy').classList.toggle('hidden', !plan.mercyActive);
+
+    const thrEl = $('forecast-threats');
+    if (plan.activeThreats && plan.activeThreats.length) {
+        thrEl.classList.remove('hidden');
+        thrEl.innerHTML = plan.activeThreats.map(t => {
+            const info = ENEMY_THREAT_INFO[t];
+            return `<span class="threat-strip">⚠ PACT: ${info?.label || t}</span>`;
+        }).join('');
+    } else {
+        thrEl.classList.add('hidden');
+    }
 
     const bEl = $('bounty-card');
     if (plan.bounty) {
@@ -1174,7 +1353,7 @@ function renderForecast() {
         };
     } else {
         bEl.className = 'bounty-card';
-        bEl.innerHTML = `<div class="muted-xs">Act Boss incoming! Prepare piercing &amp; single-target burst.</div>`;
+        bEl.innerHTML = `<div class="muted-xs">Act Boss incoming! Prepare single-target burst &amp; Dash timing.</div>`;
     }
 }
 
@@ -1190,6 +1369,7 @@ function checkBlueprintHash() {
         slots: decoded.slots,
         chassisId: decoded.chassisId,
         metaBonuses: {},
+        shipChips: [],
         plan: { cfg: { act: 1 }, isBoss: false },
     });
     $('bp-title').textContent = `${CHASSIS_MAP[decoded.chassisId]?.name || 'Custom Rig'} — Test Fire`;
@@ -1202,91 +1382,60 @@ function checkBlueprintHash() {
     $('modal-blueprint').classList.remove('hidden');
 }
 
-// --- INPUT HANDLING (DESKTOP + MOBILE ONE-THUMB) -----------------------------
+// --- INPUTS (DESKTOP + MOBILE ONE-THUMB) -------------------------------------
 window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     keys.add(k);
     if (screen !== 'combat') return;
-    if (k === 'escape' || k === 'p') {
-        togglePause();
-    } else if (k === ' ' && !paused) {
-        e.preventDefault();
-        triggerDashFromInput();
-    } else if ((k === 'q' || k === 'shift' || k === 'e') && !paused) {
-        combatSim.triggerOverdrive();
-    }
+    if (k === 'escape' || k === 'p') togglePause();
+    else if (k === ' ' && !paused) { e.preventDefault(); triggerDashFromInput(); }
+    else if ((k === 'q' || k === 'shift' || k === 'e') && !paused) combatSim.triggerOverdrive();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
-arenaCanvas.addEventListener('mousemove', (e) => {
-    pointer.mouseX = e.clientX;
-    pointer.mouseY = e.clientY;
-    pointer.hasMouse = true;
-});
+arenaCanvas.addEventListener('mousemove', (e) => { pointer.mouseX = e.clientX; pointer.mouseY = e.clientY; pointer.hasMouse = true; });
 arenaCanvas.addEventListener('mousedown', (e) => {
     audio.unlock();
     if (screen !== 'combat' || paused) return;
-    if (e.button === 2) {
-        triggerDashFromInput();
-    } else {
-        pointer.mouseDown = true;
-        pointer.hasMouse = true;
-        pointer.mouseX = e.clientX;
-        pointer.mouseY = e.clientY;
-    }
+    if (e.button === 2) triggerDashFromInput();
+    else { pointer.mouseDown = true; pointer.hasMouse = true; pointer.mouseX = e.clientX; pointer.mouseY = e.clientY; }
 });
 window.addEventListener('mouseup', () => { pointer.mouseDown = false; });
 arenaCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Smooth Mobile One-Thumb Floating Joystick (drag anywhere on canvas!)
 arenaCanvas.addEventListener('touchstart', (e) => {
     audio.unlock();
     if (screen !== 'combat' || paused) return;
     const t = e.changedTouches[0];
     if (!t || pointer.touchId !== null) return;
     pointer.touchId = t.identifier;
-    pointer.touchOriginX = t.clientX;
-    pointer.touchOriginY = t.clientY;
-    pointer.touchMoveX = 0;
-    pointer.touchMoveY = 0;
-    pointer.hasMouse = false; // auto-aim kicks in cleanly for touch players!
+    pointer.touchOriginX = t.clientX; pointer.touchOriginY = t.clientY;
+    pointer.touchMoveX = 0; pointer.touchMoveY = 0;
+    pointer.hasMouse = false;
 }, { passive: true });
-
 arenaCanvas.addEventListener('touchmove', (e) => {
     if (pointer.touchId === null) return;
     for (const t of e.changedTouches) {
         if (t.identifier === pointer.touchId) {
-            const dx = t.clientX - pointer.touchOriginX;
-            const dy = t.clientY - pointer.touchOriginY;
-            const maxR = 52;
+            const dx = t.clientX - pointer.touchOriginX, dy = t.clientY - pointer.touchOriginY;
             const d = Math.hypot(dx, dy);
             if (d > 4) {
-                const mag = Math.min(1, d / maxR);
-                pointer.touchMoveX = (dx / d) * mag;
-                pointer.touchMoveY = (dy / d) * mag;
-            } else {
-                pointer.touchMoveX = 0;
-                pointer.touchMoveY = 0;
-            }
+                const mag = Math.min(1, d / 52);
+                pointer.touchMoveX = (dx / d) * mag; pointer.touchMoveY = (dy / d) * mag;
+            } else { pointer.touchMoveX = 0; pointer.touchMoveY = 0; }
         }
     }
 }, { passive: true });
-
 const clearTouch = (e) => {
     for (const t of e.changedTouches) {
-        if (t.identifier === pointer.touchId) {
-            pointer.touchId = null;
-            pointer.touchMoveX = 0;
-            pointer.touchMoveY = 0;
-        }
+        if (t.identifier === pointer.touchId) { pointer.touchId = null; pointer.touchMoveX = 0; pointer.touchMoveY = 0; }
     }
 };
 arenaCanvas.addEventListener('touchend', clearTouch, { passive: true });
 arenaCanvas.addEventListener('touchcancel', clearTouch, { passive: true });
 
 function readMoveVector() {
-    let mx = pointer.touchMoveX;
-    let my = pointer.touchMoveY;
+    let mx = pointer.touchMoveX, my = pointer.touchMoveY;
     if (keys.has('w') || keys.has('arrowup')) my -= 1;
     if (keys.has('s') || keys.has('arrowdown')) my += 1;
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
@@ -1300,12 +1449,12 @@ function triggerDashFromInput() {
 }
 
 function togglePause() {
+    if (waveSettled) return;
     paused = !paused;
     $('pause-wave-info').textContent = `${stageLabel(run.act, run.waveInAct, run.isBoss)} · ${CHASSIS_MAP[run.chassisId]?.name || ''}`;
     $('modal-pause').classList.toggle('hidden', !paused);
 }
 
-// --- HUD LIVE UPDATE ---------------------------------------------------------
 function updateCombatHud() {
     const p = combatSim.player;
     $('hud-hull').textContent = '♥'.repeat(p.hull) + '♡'.repeat(Math.max(0, p.maxHull - p.hull));
@@ -1341,14 +1490,16 @@ function updateCombatHud() {
     $('hud-bomb-cnt').textContent = `×${p.overdrive}`;
 }
 
-// --- BUTTON WIRING -----------------------------------------------------------
 function bindUiEvents() {
     $('btn-continue').onclick = () => {
         const saved = loadRun();
         if (!saved) return;
         audio.unlock();
         run = saved;
-        if (run.phase === 'shop') {
+        if (run.phase === 'wave_draft' && run.waveDraftChoices) {
+            showScreen('shop');
+            showArcheroWaveDraftModal('WAVE', { stars: 2, kills: 0, quota: 0, totalScrap: 0, cogs: 0 }, 0);
+        } else if (run.phase === 'shop') {
             if (!run.shopStock) prepareShopForRun();
             showScreen('shop');
         } else if (run.phase === 'boss_draft') {
@@ -1358,28 +1509,10 @@ function bindUiEvents() {
         }
     };
 
-    $('btn-daily').onclick = () => {
-        startRunAndDeploy({
-            mode: 'daily',
-            seed: dailySeed(),
-            chassisId: meta.selectedChassis,
-            ascensionTier: meta.selectedAscension,
-        });
-    };
+    $('btn-daily').onclick = () => startRunAndDeploy({ mode: 'daily', seed: dailySeed(), chassisId: meta.selectedChassis, ascensionTier: meta.selectedAscension });
+    $('btn-free').onclick = () => startRunAndDeploy({ mode: 'free', seed: newFreeSeed(), chassisId: meta.selectedChassis, ascensionTier: meta.selectedAscension });
 
-    $('btn-free').onclick = () => {
-        startRunAndDeploy({
-            mode: 'free',
-            seed: newFreeSeed(),
-            chassisId: meta.selectedChassis,
-            ascensionTier: meta.selectedAscension,
-        });
-    };
-
-    $('btn-foundry').onclick = () => {
-        renderFoundry();
-        $('modal-foundry').classList.remove('hidden');
-    };
+    $('btn-foundry').onclick = () => { renderFoundry(); $('modal-foundry').classList.remove('hidden'); };
     $('btn-foundry-close').onclick = () => $('modal-foundry').classList.add('hidden');
     $('btn-foundry-reset').onclick = () => {
         const totalSpent = Object.values(meta.foundry).reduce((a, b) => a + b, 0) * 5;
@@ -1418,37 +1551,32 @@ function bindUiEvents() {
         $('modal-settings').classList.add('hidden');
     };
 
-    // Combat HUD controls
     $('btn-autofire').onclick = () => {
         settings.autoFire = !settings.autoFire;
         saveSettings(settings);
         $('btn-autofire').classList.toggle('active', settings.autoFire);
         toast(`Auto-Fire ${settings.autoFire ? 'ON' : 'OFF'}`);
     };
-    $('btn-mute').onclick = () => {
-        audio.unlock();
-        const muted = audio.toggleMute();
-        $('btn-mute').textContent = muted ? '🔇' : '🔊';
-    };
+    $('btn-mute').onclick = () => { audio.unlock(); $('btn-mute').textContent = audio.toggleMute() ? '🔇' : '🔊'; };
     $('btn-pause').onclick = togglePause;
     $('btn-resume').onclick = togglePause;
-    $('btn-abandon').onclick = () => {
-        paused = false;
-        $('modal-pause').classList.add('hidden');
-        saveRun(run);
-        showScreen('title');
-    };
+    $('btn-abandon').onclick = () => { paused = false; $('modal-pause').classList.add('hidden'); saveRun(run); showScreen('title'); };
     $('btn-dash').onclick = () => { audio.unlock(); triggerDashFromInput(); };
     $('btn-overdrive').onclick = () => { audio.unlock(); combatSim.triggerOverdrive(); };
 
     // Shop actions
-    $('btn-deploy').onclick = () => {
-        audio.unlock();
-        deployCurrentWave();
-    };
-    $('btn-shop-menu').onclick = () => {
+    $('btn-deploy').onclick = () => { audio.unlock(); deployCurrentWave(); };
+    $('btn-shop-menu').onclick = () => { saveRun(run); showScreen('title'); };
+    $('btn-auto-sort').onclick = () => {
+        if (!run) return;
+        const before = compileFiringBus(run.slots, meta.foundry, run.shipChips).dps.single;
+        run.slots = autoOptimizeBus(run.slots, meta.foundry, run.shipChips);
+        const after = compileFiringBus(run.slots, meta.foundry, run.shipChips).dps.single;
         saveRun(run);
-        showScreen('title');
+        audio.playShopBuy(after > before);
+        toast(after > before ? `AUTO-SORTED! DPS ${before} → ${after} (+${Math.round(((after - before) / Math.max(1, before)) * 100)}%)` : 'Bus is already optimally wired!', 'mint');
+        syncTestRange(true);
+        renderShop();
     };
     $('btn-reroll').onclick = () => {
         const cost = 5 + run.rerollsThisShop * 2;
@@ -1458,11 +1586,12 @@ function bindUiEvents() {
         const locked = {
             items: run.shopStock.items.map(it => (it.locked && !it.sold ? it : null)),
             augments: run.shopStock.augments.map(a => (a.locked && !a.sold ? a : null)),
+            chip: run.shopStock.chip && run.shopStock.chip.locked && !run.shopStock.chip.sold ? run.shopStock.chip : null,
             tool: run.shopStock.tool && run.shopStock.tool.locked && !run.shopStock.tool.sold ? run.shopStock.tool : null,
         };
         run.shopStock = rollShopStock(
             run.seed, run.shopKey, run.rerollsThisShop,
-            run.act, run.ascensionTier, meta.foundry, locked
+            run.act, run.ascensionTier, meta.foundry, locked, run.shipChips
         );
         saveRun(run);
         audio.playShopBuy(false);
@@ -1473,26 +1602,18 @@ function bindUiEvents() {
     $('btn-share-gun').onclick = async () => {
         const code = encodeGunBlueprint(run.slots, run.chassisId);
         const url = `${location.origin}${location.pathname}#gun=${code}`;
-        const compiled = compileFiringBus(run.slots, meta.foundry);
+        const compiled = compileFiringBus(run.slots, meta.foundry, run.shipChips);
         const stars = run.waveHistory.map(w => '★'.repeat(w.stars)).join(' ');
         const text = `SHOOT BIG GUNS — ${compiled.caliber.label} (${compiled.dps.single} DPS)\n${stars}\nTest-fire my gun: ${url}`;
-        try {
-            await navigator.clipboard.writeText(text);
-            toast('Copied shareable #gun= test-fire link!', 'mint');
-        } catch {
-            prompt('Copy your #gun= test-fire blueprint:', url);
-        }
+        try { await navigator.clipboard.writeText(text); toast('Copied shareable #gun= test-fire link!', 'mint'); }
+        catch { prompt('Copy your #gun= test-fire blueprint:', url); }
     };
     $('btn-endless').onclick = () => {
         $('modal-recap').classList.add('hidden');
         run.endless = true;
         const next = nextStageOf(run.act, run.waveInAct, run.isBoss);
-        run.act = next.act;
-        run.waveInAct = next.waveInAct;
-        run.isBoss = next.isBoss;
-        run.shopKey = `${run.act}-E`;
-        run.rerollsThisShop = 0;
-        run.hull = run.maxHull;
+        run.act = next.act; run.waveInAct = next.waveInAct; run.isBoss = next.isBoss;
+        run.shopKey = `${run.act}-E`; run.rerollsThisShop = 0; run.hull = run.maxHull;
         run.bossDraftChoices = rollBossDraft(run.seed, 3, run.ascensionTier);
         run.phase = 'boss_draft';
         saveRun(run);
@@ -1500,19 +1621,10 @@ function bindUiEvents() {
     };
     $('btn-recap-again').onclick = () => {
         $('modal-recap').classList.add('hidden');
-        startRunAndDeploy({
-            mode: 'free',
-            seed: newFreeSeed(),
-            chassisId: meta.selectedChassis,
-            ascensionTier: meta.selectedAscension,
-        });
+        startRunAndDeploy({ mode: 'free', seed: newFreeSeed(), chassisId: meta.selectedChassis, ascensionTier: meta.selectedAscension });
     };
-    $('btn-recap-menu').onclick = () => {
-        $('modal-recap').classList.add('hidden');
-        showScreen('title');
-    };
+    $('btn-recap-menu').onclick = () => { $('modal-recap').classList.add('hidden'); showScreen('title'); };
 
-    // Blueprint modal actions
     $('btn-bp-close').onclick = () => {
         $('modal-blueprint').classList.add('hidden');
         history.replaceState(null, '', location.pathname + location.search);
@@ -1522,18 +1634,15 @@ function bindUiEvents() {
         if (!activeBlueprint) return;
         $('modal-blueprint').classList.add('hidden');
         startRunAndDeploy({
-            mode: 'blueprint',
-            seed: newFreeSeed(),
-            chassisId: activeBlueprint.chassisId,
-            ascensionTier: meta.selectedAscension,
+            mode: 'blueprint', seed: newFreeSeed(),
+            chassisId: activeBlueprint.chassisId, ascensionTier: meta.selectedAscension,
             customSlots: activeBlueprint.slots,
         });
     };
 
-    // Optional ?dev=1 quick QA bar (never shown in normal play)
     if (DEV_MODE) {
         const bar = document.createElement('div');
-        bar.style.cssText = 'position:fixed;top:56px;left:10px;z-index:250;display:flex;gap:5px;opacity:0.85;';
+        bar.style.cssText = 'position:fixed;bottom:8px;left:8px;z-index:250;display:flex;gap:5px;opacity:0.85;';
         bar.innerHTML = `
             <button id="dev-win" class="btn btn-sm btn-gold" style="padding:4px 8px;font-size:0.7rem;">DEV: WIN</button>
             <button id="dev-cash" class="btn btn-sm btn-mint" style="padding:4px 8px;font-size:0.7rem;">+$100</button>
@@ -1549,10 +1658,8 @@ function bindUiEvents() {
         $('dev-cash').onclick = () => {
             if (!run) return;
             run.devUsed = true;
-            run.scrap += 100;
-            meta.cogs += 50;
-            saveMeta(meta);
-            saveRun(run);
+            run.scrap += 100; meta.cogs += 50;
+            saveMeta(meta); saveRun(run);
             if (screen === 'shop') renderShop();
             if (screen === 'title') renderTitle();
             toast('DEV: +$100 Scrap & +50 Cogs', 'gold');
@@ -1560,7 +1667,7 @@ function bindUiEvents() {
     }
 }
 
-// --- MAIN 60HZ FIXED-STEP LOOP -----------------------------------------------
+// --- 60HZ FIXED-STEP LOOP ----------------------------------------------------
 let lastTs = performance.now();
 let accum = 0;
 const FIXED_DT = 1 / 60;
@@ -1578,12 +1685,10 @@ function frame(ts) {
             const { mx, my } = readMoveVector();
             const worldAim = pointer.hasMouse ? arenaRenderer.screenToWorld(pointer.mouseX, pointer.mouseY, combatSim) : { x: 0, y: 0 };
             combatSim.step(FIXED_DT, {
-                moveX: mx,
-                moveY: my,
+                moveX: mx, moveY: my,
                 firing: settings.autoFire || pointer.mouseDown || pointer.touchId !== null,
                 hasManualAim: pointer.hasMouse,
-                aimX: worldAim.x,
-                aimY: worldAim.y,
+                aimX: worldAim.x, aimY: worldAim.y,
             });
             if (combatSim.over) {
                 handleCombatFinished();
@@ -1597,7 +1702,6 @@ function frame(ts) {
         }
     }
 
-    // Render active canvases
     if (screen === 'title') {
         arenaRenderer.render(attractSim);
     } else if (screen === 'combat') {
@@ -1614,7 +1718,6 @@ function frame(ts) {
     requestAnimationFrame(frame);
 }
 
-// --- BOOT --------------------------------------------------------------------
 initAttractDemo();
 bindUiEvents();
 renderTitle();

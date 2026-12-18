@@ -1155,3 +1155,211 @@ html, body {
     .chassis-grid { grid-template-columns: 1fr; }
     .recap-stats { grid-template-columns: 1fr 1fr; }
 }
+
+/* =================================================================== */
+/* v2.0 ADDITIONS: ARCHERO DRAFT, BUS WIRING, SHIP CHIPS & PACTS       */
+/* =================================================================== */
+.bus-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.chip-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 7px 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    align-items: center;
+}
+.chip-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.74rem;
+    font-weight: 800;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    background: rgba(10, 20, 34, 0.9);
+}
+.chip-pill.threat-pill {
+    border-color: var(--danger);
+    color: #ff8aa4;
+    background: rgba(255, 74, 104, 0.16);
+}
+
+.bus-wiring {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+.wire-pill {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(87, 242, 255, 0.35);
+    background: rgba(10, 22, 36, 0.85);
+    color: var(--cyan);
+}
+.wire-pill.trigger { border-color: rgba(255, 209, 71, 0.55); color: var(--gold); }
+.wire-pill.adjacent { border-color: rgba(192, 107, 255, 0.55); color: #e2a8ff; }
+.wire-pill.loop { border-color: rgba(255, 157, 59, 0.6); color: var(--orange); }
+
+.slot-card.dead-slot {
+    border-color: #ff9d3b !important;
+    box-shadow: 0 0 12px rgba(255, 157, 59, 0.28);
+}
+.dead-warn {
+    font-family: var(--font-mono);
+    font-size: 0.58rem;
+    font-weight: 800;
+    color: #1a0c00;
+    background: #ff9d3b;
+    padding: 2px 5px;
+    border-radius: 4px;
+    text-align: center;
+}
+.socket-cta {
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    font-weight: 800;
+    color: #041d14;
+    background: var(--mint);
+    padding: 2px 5px;
+    border-radius: 4px;
+    text-align: center;
+}
+
+.stock-grid.three-col {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.extras-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.dps-preview {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 800;
+    color: var(--mint);
+    background: rgba(82, 255, 184, 0.12);
+    padding: 2px 6px;
+    border-radius: 5px;
+}
+.threat-strip {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 800;
+    color: #ff9ab0;
+    background: rgba(255, 74, 104, 0.18);
+    border: 1px solid rgba(255, 74, 104, 0.5);
+    border-radius: 6px;
+    padding: 3px 6px;
+    margin-top: 3px;
+}
+.threat-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+}
+
+/* ARCHERO-STYLE 3-CARD POST-WAVE DRAFT */
+.wc-top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.star-row.compact {
+    font-size: 1.55rem;
+    margin: 0;
+    letter-spacing: 3px;
+}
+.payout-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0 12px;
+}
+.payout-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: rgba(16, 28, 46, 0.92);
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+.payout-pill.gold { border-color: var(--gold); color: var(--gold); }
+.payout-pill.mint { border-color: var(--mint); color: var(--mint); }
+
+.archero-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.archero-card {
+    background: linear-gradient(180deg, rgba(16, 28, 48, 0.96), rgba(9, 15, 26, 0.98));
+    border: 2px solid var(--border);
+    border-radius: 14px;
+    padding: 13px 11px;
+    cursor: pointer;
+    color: var(--text);
+    text-align: left;
+    font-family: var(--font-ui);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+.archero-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px rgba(87, 242, 255, 0.22);
+}
+.archero-icon {
+    font-size: 2rem;
+    line-height: 1;
+    margin: 2px 0;
+}
+.archero-name {
+    font-size: 1rem;
+    font-weight: 900;
+    line-height: 1.15;
+}
+.archero-desc {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.38;
+}
+.archero-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+.wc-footer { margin-top: 2px; }
+
+@media (max-width: 740px) {
+    .stock-grid.three-col { grid-template-columns: 1fr; }
+    .archero-grid { grid-template-columns: 1fr; gap: 8px; }
+    .archero-card { padding: 10px 11px; gap: 5px; }
+    .archero-icon { font-size: 1.5rem; }
+}
