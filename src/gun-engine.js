@@ -1,612 +1,458 @@
-// Pure Left-to-Right 6-Slot Firing Bus Compiler, Auto-Optimizer, Dead-Slot
-// Diagnostics, Enemy Threat Collector, Tier Merger, Mythic Forge, and DPS Preview.
-// Zero DOM dependencies — verified directly by node --test.
+// Pure 3x3 Tactical Rig Compiler, Vertical Column Resonance Detector,
+// Archero-2 Multi-Bucket Damage Calculator, 216-Permutation Auto-Aligner,
+// and Live Draft Previewer. Zero DOM dependencies — verified by node --test.
 
-import {
-    BUS_SLOTS, RARITIES, RARITY_ORDER, MYTHIC_RECIPES,
-    getItemDef, getAugmentDef,
-} from './catalog.js';
+import { GRID_ROWS, GRID_COLS, TAGS, getCardDef } from './catalog.js';
 
-export const TIER_MULT = { 1: 1.0, 2: 1.6, 3: 2.5 };
+export const LEVEL_MULT = { 1: 1.0, 2: 1.28, 3: 1.62 };
+export const STAMP_MULT = { gold: 1.35, devil: 1.55 };
 
-export function makeItemInstance(id, opts = {}) {
-    const def = getItemDef(id);
+export function makeCell(id, level = 1, stamp = null) {
+    const def = getCardDef(id);
     if (!def) return null;
-    const baseSockets = opts.sockets ?? def.sockets ?? 1;
-    return {
-        id: def.id,
-        tier: opts.tier || 1,
-        sockets: Math.min(4, Math.max(1, baseSockets)),
-        overclocked: !!opts.overclocked,
-        augments: Array.isArray(opts.augments) ? opts.augments.map(a => ({ ...a })) : [],
-    };
+    return { id: def.id, level: Math.min(3, Math.max(1, level)), stamp };
 }
 
-export function findMergeTarget(slots, itemId) {
-    for (let i = 0; i < slots.length; i++) {
-        const s = slots[i];
-        if (s && s.id === itemId && (s.tier || 1) < 3) return i;
-    }
-    return -1;
+export function cloneGrid(grid) {
+    return Array.from({ length: GRID_ROWS }, (_, r) =>
+        Array.from({ length: GRID_COLS }, (_, c) => {
+            const cell = grid?.[r]?.[c];
+            return cell ? { id: cell.id, level: cell.level || 1, stamp: cell.stamp || null } : null;
+        })
+    );
 }
 
-export function mergeIntoSlot(slots, index, incomingAugments = []) {
-    const s = slots[index];
-    if (!s || s.tier >= 3) return false;
-    s.tier += 1;
-    s.sockets = Math.min(4, s.sockets + 1);
-    for (const aug of incomingAugments) {
-        if (s.augments.length < s.sockets) s.augments.push({ ...aug });
-    }
-    return true;
-}
-
-export function availableMythicRecipes(slots) {
-    const out = [];
-    for (const r of MYTHIC_RECIPES) {
-        const idxA = slots.findIndex(s => s && s.id === r.a);
-        const idxB = slots.findIndex((s, i) => s && s.id === r.b && i !== idxA);
-        if (idxA >= 0 && idxB >= 0) {
-            out.push({ ...r, idxA, idxB, resultDef: getItemDef(r.result) });
+/** Find if a card ID is already mounted in its row (returns { row, col } or null). */
+export function findCardInGrid(grid, cardId) {
+    for (let r = 0; r < GRID_ROWS; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+            if (grid[r]?.[c]?.id === cardId) return { row: r, col: c };
         }
     }
-    return out;
-}
-
-export function forgeMythic(slots, recipe, augmentTray = []) {
-    const idxA = slots.findIndex(s => s && s.id === recipe.a);
-    const idxB = slots.findIndex((s, i) => s && s.id === recipe.b && i !== idxA);
-    if (idxA < 0 || idxB < 0) return false;
-    const itemA = slots[idxA];
-    const itemB = slots[idxB];
-    const combinedAugs = [...(itemA.augments || []), ...(itemB.augments || [])];
-    const forged = makeItemInstance(recipe.result, {
-        tier: Math.max(itemA.tier || 1, itemB.tier || 1),
-        sockets: 4,
-        overclocked: !!(itemA.overclocked || itemB.overclocked),
-        augments: combinedAugs.slice(0, 4),
-    });
-    for (const extra of combinedAugs.slice(4)) augmentTray.push(extra);
-    const targetIdx = Math.min(idxA, idxB);
-    const clearIdx = Math.max(idxA, idxB);
-    slots[targetIdx] = forged;
-    slots[clearIdx] = null;
-    return true;
-}
-
-export function applySocketTool(toolId, slots, slotIndex, augmentIndex, augmentTray) {
-    const slot = slots[slotIndex];
-    if (!slot) return { ok: false, reason: 'Empty slot' };
-    if (toolId === 'extractor') {
-        if (!slot.augments.length) return { ok: false, reason: 'No augments to extract' };
-        while (slot.augments.length) augmentTray.push(slot.augments.pop());
-        return { ok: true, message: 'Augments extracted to tray!' };
-    }
-    if (toolId === 'purifier') {
-        // Find the first unpurified corrupted augment in this slot (or at augmentIndex)
-        const targetAug = (augmentIndex !== undefined && slot.augments[augmentIndex]?.rarity === 'corrupted' && !slot.augments[augmentIndex]?.purified)
-            ? slot.augments[augmentIndex]
-            : slot.augments.find(a => a.rarity === 'corrupted' && !a.purified);
-        if (!targetAug) return { ok: false, reason: 'No active Pact curse in this slot' };
-        targetAug.purified = true;
-        return { ok: true, message: 'Pact purified! Upside kept & enemy curse erased.' };
-    }
-    const aug = slot.augments[augmentIndex ?? 0];
-    if (!aug) return { ok: false, reason: 'Select a slot with an Augment' };
-    if (toolId === 'upgrader') {
-        if (aug.rarity === 'corrupted') return { ok: false, reason: 'Pact augments are already max power' };
-        const pos = RARITY_ORDER.indexOf(aug.rarity || 'common');
-        if (pos < 0 || pos >= RARITY_ORDER.length - 1) return { ok: false, reason: 'Already Legendary' };
-        aug.rarity = RARITY_ORDER[pos + 1];
-        return { ok: true, message: `Upgraded to ${RARITIES[aug.rarity].label}!` };
-    }
-    if (toolId === 'duplicator') {
-        augmentTray.push({ ...aug });
-        return { ok: true, message: `Cloned ${getAugmentDef(aug.id)?.name || 'Augment'}!` };
-    }
-    return { ok: false, reason: 'Unknown tool' };
-}
-
-export function countChips(shipChips = []) {
-    const counts = {};
-    for (const id of shipChips || []) counts[id] = (counts[id] || 0) + 1;
-    return counts;
-}
-
-function scaledAugmentMult(aug) {
-    const r = RARITIES[aug.rarity || 'common'] || RARITIES.common;
-    return r.mult;
-}
-
-function applyAugmentToChannel(ch, aug, adjAugCount, activeThreats) {
-    const def = getAugmentDef(aug.id);
-    if (!def) return;
-    const m = scaledAugmentMult(aug);
-    const fx = def.fx;
-    if (fx.bounces) ch.bounces += Math.round(fx.bounces * (m >= 1.7 ? 1.5 : 1));
-    if (fx.bounceRamp) ch.bounceRamp += fx.bounceRamp * (0.7 + 0.3 * m);
-    if (fx.splitMid) ch.splitMid = true;
-    if (fx.orbital) ch.orbital = Math.max(ch.orbital, fx.orbital);
-    if (fx.critVortex) ch.critVortex = true;
-    if (fx.addCrit) ch.critChance = Math.min(0.95, ch.critChance + fx.addCrit * (0.75 + 0.25 * m));
-    if (fx.addCritMult) ch.critMult += fx.addCritMult * (0.75 + 0.25 * m);
-    if (fx.addProjectiles) ch.projectiles += fx.addProjectiles;
-    if (fx.movingDamage) ch.movingDamage += fx.movingDamage * m;
-    if (fx.multSpeed) ch.speed *= fx.multSpeed;
-    if (fx.siphon) ch.siphon *= 1 + (fx.siphon - 1) * m;
-    if (fx.executeBonus) ch.executeBonus += fx.executeBonus * m;
-    if (fx.overkillSplash) ch.overkillSplash = Math.max(ch.overkillSplash, fx.overkillSplash * (0.8 + 0.2 * m));
-    if (fx.addHoming) ch.homing += fx.addHoming * (0.8 + 0.2 * m);
-    if (fx.cluster) ch.cluster += Math.round(fx.cluster * (m >= 1.7 ? 1.4 : 1));
-    if (fx.magnetKill) ch.magnetKill = Math.max(ch.magnetKill, fx.magnetKill);
-    if (fx.scrapBonus) ch.scrapBonus += fx.scrapBonus * m;
-    if (fx.adjSocketRof) ch.fireRate *= 1 + fx.adjSocketRof * adjAugCount * (0.75 + 0.25 * m);
-    if (fx.fireOnDash) ch.fireOnDash = Math.max(ch.fireOnDash, fx.fireOnDash * (0.8 + 0.2 * m));
-    if (fx.wrapOnce) ch.wrapOnce = true;
-    if (fx.addPierce) ch.pierce += Math.round(fx.addPierce * (m >= 1.7 ? 2 : 1));
-    if (fx.doubleGeom) ch.doubleGeom = Math.min(0.85, ch.doubleGeom + fx.doubleGeom * (0.75 + 0.25 * m));
-    if (fx.multFireRate) ch.fireRate *= 1 + (fx.multFireRate - 1) * (0.75 + 0.25 * m);
-    if (fx.multDamage) ch.damage *= 1 + (fx.multDamage - 1) * (0.75 + 0.25 * m);
-    if (fx.multSize) ch.size *= fx.multSize;
-    if (fx.vampiricKills) {
-        ch.vampiricKills = ch.vampiricKills ? Math.min(ch.vampiricKills, fx.vampiricKills) : fx.vampiricKills;
-    }
-    if (!aug.purified) {
-        if (fx.multRecoil) ch.recoil *= fx.multRecoil;
-        if (fx.unboundRecoil) ch.unboundRecoil = true;
-        if (fx.curseMoveSlow) ch.moveSlowPenalty += fx.curseMoveSlow;
-        if (fx.enemyBuff) activeThreats.add(fx.enemyBuff);
-    }
+    return null;
 }
 
 /**
- * Compile the 6-slot Firing Bus strictly Left-to-Right!
- * Returns channels, triggerLinks, slotLinks, deadSlots (with fix hints),
- * activeThreats (enemy buffs from Pacts), ship chip stats, DPS, and Caliber.
+ * Compile the 3x3 Tactical Rig!
+ * - Row 0 (GUN): Weapons + Flight/On-Hit Modifiers (Archero-2 3-bucket math + Col 1/2/3 identity)
+ * - Row 1 (SHIP): Movement, Recoil-Surf, Stand-Strong, Dash, Body/Defense
+ * - Row 2 (AUX): Circling Orbs + Web, Flying Strikes + Beams, Meteors, Drones, Fields
+ * - Vertical Columns (0, 1, 2): 2 matching tags = Resonant Column (Col2 evolution);
+ *   3 matching tags = Overdrive Column (Col3 capstone)!
  */
-export function compileFiringBus(slots, metaBonuses = {}, shipChips = []) {
-    const padded = Array.from({ length: BUS_SLOTS }, (_, i) => slots[i] || null);
-    const chips = countChips(shipChips);
+export function compileRig(grid, metaBonuses = {}, devilCurses = []) {
+    const g = cloneGrid(grid);
     const ordnanceRank = metaBonuses.ordnance || 0;
-    const baseDmgMult = 1 + ordnanceRank * 0.06;
-    const baseCritAdd = ordnanceRank * 0.03;
-    const octarineMult = 1 / (1 + (chips.octarine_capacitor || 0) * 0.25);
-    const forceKbMult = 1 + (chips.force_bumper || 0) * 0.65;
 
-    const nextOps = [];
-    const downstreamOps = [];
-    const triggerBoundSlots = new Set();
-    const triggerLinks = [];
-    const channels = [];
-    const slotLinks = []; // { from, to, kind }
-    const deadSlots = {}; // slotIndex -> short fix hint
-    const activeThreats = new Set();
+    // 1. Detect Vertical Column Resonances (Col 0, 1, 2) & Full Row Bonuses
+    const columns = [];
+    const activeTagTier = { bolt: 0, blaze: 0, frost: 0, kinetic: 0, void: 0 };
+    const cellBonus = [
+        [1, 1, 1],
+        [1, 1, 1],
+        [1, 1, 1],
+    ];
 
-    // Find first weapon slot index (for smart Cyclotron Loop target!)
-    const firstWeaponIdx = padded.findIndex(s => s && getItemDef(s.id)?.kind === 'weapon');
-
-    // Check Slot 6 Cyclotron Loop feedback into Slot 1 (or first Weapon if Slot 1 is a Modifier!)
-    let loopBonus = null;
-    const slot6 = padded[5];
-    if (slot6 && slot6.id === 'cyclotron_conduit') {
-        if (firstWeaponIdx >= 0) {
-            const tm = TIER_MULT[slot6.tier || 1] || 1;
-            const oc = slot6.overclocked ? 1.35 : 1;
-            loopBonus = {
-                targetSlot: firstWeaponIdx,
-                multDamage: 1 + (0.45 * tm * oc),
-                multFireRate: 1 + (0.35 * tm * oc),
-                addProjectiles: Math.round(1 * tm),
-                augments: slot6.augments || [],
-            };
-            slotLinks.push({ from: 5, to: firstWeaponIdx, kind: 'loop' });
-        } else {
-            deadSlots[5] = 'NEEDS A GUN';
+    for (let c = 0; c < GRID_COLS; c++) {
+        const tagCells = {};
+        for (let r = 0; r < GRID_ROWS; r++) {
+            const cell = g[r][c];
+            if (!cell) continue;
+            const def = getCardDef(cell.id);
+            if (!def) continue;
+            if (!tagCells[def.tag]) tagCells[def.tag] = [];
+            tagCells[def.tag].push(r);
         }
-    }
-
-    // Pre-scan Trigger Relays (Left Weapon -> Relay -> Right Weapon)
-    for (let i = 0; i < BUS_SLOTS; i++) {
-        const s = padded[i];
-        if (!s) continue;
-        const def = getItemDef(s.id);
-        if (!def) continue;
-        // Also collect unpurified threats even on modifiers
-        for (const aug of (s.augments || [])) {
-            const ad = getAugmentDef(aug.id);
-            if (ad?.fx?.enemyBuff && !aug.purified) activeThreats.add(ad.fx.enemyBuff);
-        }
-        if (def.dir === 'loop' && i !== 5) {
-            deadSlots[i] = 'PUT IN SLOT 6';
-        }
-        if (def.dir !== 'trigger') continue;
-        let leftW = -1;
-        for (let l = i - 1; l >= 0; l--) {
-            if (padded[l] && getItemDef(padded[l].id)?.kind === 'weapon') { leftW = l; break; }
-        }
-        let rightW = -1;
-        for (let r = i + 1; r < BUS_SLOTS; r++) {
-            if (padded[r] && getItemDef(padded[r].id)?.kind === 'weapon') { rightW = r; break; }
-        }
-        if (leftW >= 0 && rightW >= 0) {
-            const tm = TIER_MULT[s.tier || 1] || 1;
-            const oc = s.overclocked ? 1.25 : 1;
-            triggerBoundSlots.add(rightW);
-            triggerLinks.push({
-                relaySlot: i,
-                fromSlot: leftW,
-                toSlot: rightW,
-                type: def.triggerType,
-                icd: Math.max(0.05, ((def.mod.triggerIcd || 0.16) * octarineMult) / (tm * oc)),
-                relayAugments: s.augments || [],
-                leftAddCrit: (def.mod.leftAddCrit || 0) * tm,
-                leftMultDamage: def.mod.leftMultDamage ? (1 + (def.mod.leftMultDamage - 1) * tm) : 1,
-            });
-            slotLinks.push({ from: leftW, to: i, kind: 'trigger' });
-            slotLinks.push({ from: i, to: rightW, kind: 'trigger' });
-        } else {
-            deadSlots[i] = 'PUT BETWEEN 2 GUNS';
-        }
-    }
-
-    // Walk Left -> Right across Slots 0..5
-    for (let i = 0; i < BUS_SLOTS; i++) {
-        const s = padded[i];
-        if (!s) continue;
-        const def = getItemDef(s.id);
-        if (!def) continue;
-        const tierMult = TIER_MULT[s.tier || 1] || 1;
-        const ocMult = s.overclocked ? 1.4 : 1;
-
-        if (def.kind === 'modifier') {
-            const entry = { slotIndex: i, def, tier: s.tier || 1, tierMult, ocMult, augments: s.augments || [] };
-            if (def.dir === 'next') {
-                // Find next weapon to the right for visual link / dead check
-                let targetW = -1;
-                for (let r = i + 1; r < BUS_SLOTS; r++) {
-                    if (padded[r] && getItemDef(padded[r].id)?.kind === 'weapon') { targetW = r; break; }
-                }
-                if (targetW >= 0) {
-                    nextOps.push(entry);
-                    slotLinks.push({ from: i, to: targetW, kind: 'next' });
-                } else {
-                    deadSlots[i] = 'MOVE LEFT OF A GUN';
-                }
-            } else if (def.dir === 'downstream') {
-                let anyRight = false;
-                for (let r = i + 1; r < BUS_SLOTS; r++) {
-                    if (padded[r] && getItemDef(padded[r].id)?.kind === 'weapon') {
-                        anyRight = true;
-                        slotLinks.push({ from: i, to: r, kind: 'downstream' });
-                    }
-                }
-                if (anyRight) downstreamOps.push(entry);
-                else deadSlots[i] = 'MOVE LEFT OF A GUN';
-            } else if (def.dir === 'adjacent') {
-                let anyAdj = false;
-                if (i > 0 && padded[i - 1] && getItemDef(padded[i - 1].id)?.kind === 'weapon') {
-                    anyAdj = true;
-                    slotLinks.push({ from: i, to: i - 1, kind: 'adjacent' });
-                }
-                if (i < BUS_SLOTS - 1 && padded[i + 1] && getItemDef(padded[i + 1].id)?.kind === 'weapon') {
-                    anyAdj = true;
-                    slotLinks.push({ from: i, to: i + 1, kind: 'adjacent' });
-                }
-                if (!anyAdj) deadSlots[i] = 'PUT NEXT TO A GUN';
+        let bestTag = null;
+        let bestRows = [];
+        for (const [t, rows] of Object.entries(tagCells)) {
+            if (rows.length >= 2 && rows.length > bestRows.length) {
+                bestTag = t;
+                bestRows = rows;
             }
-            continue;
         }
+        if (bestTag) {
+            const tier = bestRows.length >= 3 ? 3 : 2;
+            activeTagTier[bestTag] = Math.max(activeTagTier[bestTag], tier);
+            const mult = tier === 3 ? 1.45 : 1.22;
+            for (const r of bestRows) cellBonus[r][c] *= mult;
+            columns.push({
+                col: c,
+                tag: bestTag,
+                tier,
+                rows: bestRows,
+                label: tier === 3 ? TAGS[bestTag].col3 : TAGS[bestTag].col2,
+                color: TAGS[bestTag].color,
+            });
+        }
+    }
 
-        // Weapon slot! Build its compiled channel
-        const st = def.stats;
+    const rowFull = [0, 1, 2].map(r => g[r].every(Boolean));
+    for (let r = 0; r < GRID_ROWS; r++) {
+        if (rowFull[r]) {
+            for (let c = 0; c < GRID_COLS; c++) cellBonus[r][c] *= 1.15;
+        }
+    }
+
+    const cellPower = (r, c) => {
+        const cell = g[r][c];
+        if (!cell) return 1;
+        const lv = LEVEL_MULT[cell.level || 1] || 1;
+        const st = cell.stamp ? (STAMP_MULT[cell.stamp] || 1) : 1;
+        return lv * st * cellBonus[r][c];
+    };
+
+    // 2. Global Archero-2 Attack Power Bucket (affects Gun, Orbs, Strikes, Meteors, Drones, Elements!)
+    let atkMult = 1 + ordnanceRank * 0.05;
+    let bonusCrit = ordnanceRank * 0.02;
+
+    // 3. Compile Row 1 (SHIP / MOVEMENT)
+    const ship = {
+        moveSpeedPct: 0,
+        dashCdr: 0,
+        shieldCdr: 0,
+        evasion: 0,
+        hurtboxScale: 1.0,
+        bonusHull: 0,
+        vampKills: 0,
+        unboundRecoil: activeTagTier.kinetic >= 2,
+        recoilExhaust: activeTagTier.kinetic >= 2 ? 0.85 : 0,
+        recoilRam: activeTagTier.kinetic >= 2,
+        standStrong: 0,
+        fieryTrail: 0,
+        dashGust: 0,
+        dashClone: 0,
+        reflectMail: 0,
+        revive: 0,
+        knockbackPct: activeTagTier.kinetic >= 2 ? 0.55 : 0,
+        wallSlamMult: activeTagTier.kinetic >= 2 ? 2.0 : 1.0,
+    };
+
+    for (let c = 0; c < GRID_COLS; c++) {
+        const cell = g[1][c];
+        if (!cell) continue;
+        const def = getCardDef(cell.id);
+        if (!def?.ship) continue;
+        const pw = cellPower(1, c);
+        const s = def.ship;
+        // Column identity on Row 1: Col 0 = Dash/Speed, Col 1 = Shield/Synergy, Col 2 = Body/Nova Power
+        const colSpd = c === 0 ? 1.15 : 1.0;
+        const colPow = c === 2 ? 1.20 : (c === 1 ? 1.12 : 1.0);
+
+        if (s.moveSpeedPct) ship.moveSpeedPct += s.moveSpeedPct * (s.moveSpeedPct > 0 ? pw * colSpd : 1);
+        if (s.dashCdr) ship.dashCdr = Math.min(0.62, ship.dashCdr + s.dashCdr * (0.75 + 0.25 * pw) * colSpd);
+        if (s.shieldCdr) ship.shieldCdr = Math.min(0.65, ship.shieldCdr + s.shieldCdr * (0.75 + 0.25 * pw) * colPow);
+        if (s.evasion) ship.evasion = Math.min(0.45, ship.evasion + s.evasion * (0.8 + 0.2 * pw));
+        if (s.hurtboxScale) ship.hurtboxScale = Math.min(ship.hurtboxScale, s.hurtboxScale);
+        if (s.bonusHull) ship.bonusHull += s.bonusHull;
+        if (s.atkPct) atkMult += s.atkPct * pw;
+        if (s.vampKills) {
+            const k = Math.max(12, Math.round(s.vampKills / (0.8 + 0.2 * pw)));
+            ship.vampKills = ship.vampKills ? Math.min(ship.vampKills, k) : k;
+        }
+        if (s.unboundRecoil) ship.unboundRecoil = true;
+        if (s.recoilExhaust) ship.recoilExhaust += s.recoilExhaust * pw * colPow;
+        if (s.recoilRam) ship.recoilRam = true;
+        if (s.standStrong) ship.standStrong += s.standStrong * pw * colPow;
+        if (s.fieryTrail) ship.fieryTrail += s.fieryTrail * pw * colPow;
+        if (s.dashGust) ship.dashGust += s.dashGust * pw * colPow;
+        if (s.dashClone) ship.dashClone += s.dashClone * pw;
+        if (s.reflectMail) ship.reflectMail += s.reflectMail * pw * colPow;
+        if (s.revive) ship.revive += s.revive;
+        if (s.knockbackPct) ship.knockbackPct += s.knockbackPct * pw;
+    }
+
+    // 4. Compile Row 0 (GUN — Flexible Left -> Right!)
+    const gunMods = [];
+    const gunWeapons = [];
+    for (let c = 0; c < GRID_COLS; c++) {
+        const cell = g[0][c];
+        if (!cell) continue;
+        const def = getCardDef(cell.id);
+        if (!def) continue;
+        const pw = cellPower(0, c);
+        if (def.isWeapon) gunWeapons.push({ col: c, cell, def, pw });
+        else if (def.mod) gunMods.push({ col: c, cell, def, pw });
+    }
+    // Safety fallback if player ever removes all weapons from Row 0
+    if (!gunWeapons.length) {
+        const fallback = getCardDef('pulse_rifle');
+        gunWeapons.push({ col: 0, cell: { id: 'pulse_rifle', level: 1 }, def: fallback, pw: 1.0 });
+    }
+
+    const channels = gunWeapons.map(({ col, cell, def, pw }) => {
+        const st = def.weapon;
+        // Column position bonuses on Row 0: Col 0 Breech (+15% ROF), Col 1 Core (+8% Crit), Col 2 Muzzle (+20% DMG/Size)
+        const breechRof = col === 0 ? 1.15 : 1.0;
+        const coreCrit = col === 1 ? 0.08 : 0;
+        const muzzleDmg = col === 2 ? 1.20 : 1.0;
+        const muzzleSize = col === 2 ? 1.22 : 1.0;
+
         const ch = {
-            slotIndex: i,
+            row: 0,
+            col,
             id: def.id,
             name: def.name,
             short: def.short,
-            tier: s.tier || 1,
-            overclocked: !!s.overclocked,
             color: def.color,
             pattern: st.pattern,
-            tags: [...def.tags],
-            isTriggeredOnly: triggerBoundSlots.has(i),
-            damage: st.damage * tierMult * ocMult * baseDmgMult,
-            fireRate: st.fireRate * (1 + (tierMult - 1) * 0.25),
-            projectiles: st.projectiles + (s.tier >= 3 ? 1 : 0),
+            level: cell.level || 1,
+            baseAtk: st.damage * pw * muzzleDmg,
+            mainDmgMult: 1.0,
+            fireRatePct: 0,
+            fireRateBase: st.fireRate * breechRof,
+            projectiles: st.projectiles,
             speed: st.speed,
             spread: st.spread,
             pierce: st.pierce || 0,
-            bounces: st.bounces || 0,
-            bounceRamp: st.bounceRamp || 0,
-            chains: st.chains || 0,
-            chainRange: st.chainRange || 0,
-            homing: st.homing || 0,
-            blastRadius: st.blastRadius || 0,
-            vortexDuration: st.vortexDuration || 0,
-            size: st.size,
-            critChance: Math.min(0.95, st.critChance + baseCritAdd),
-            critMult: st.critMult,
-            knockback: (st.knockback || 25) * forceKbMult,
-            recoil: st.recoil || 12,
-            range: st.range || 750,
-            shieldBypass: 0,
+            bounces: 0,
+            bounceRamp: 0,
+            splitMid: false,
+            homing: 0,
+            chains: 0,
+            chainRange: 210,
+            boltDmg: 0,
+            burnDmg: 0,
+            frostPower: 0,
             echoCount: 0,
-            echoDmgRatio: 0.80,
-            splitMid: !!st.splitMid,
-            orbital: 0,
-            critVortex: false,
-            movingDamage: 0,
-            siphon: 1,
-            executeBonus: 0,
-            overkillSplash: 0,
-            cluster: 0,
-            magnetKill: 0,
-            scrapBonus: 0,
-            fireOnDash: 0,
-            wrapOnce: false,
-            doubleGeom: 0,
-            moveSlowPenalty: 0,
-            unboundRecoil: !!(chips.newtonian_thruster),
-            vampiricKills: 0,
-            slotRole: i === 0 ? 'BREECH' : i === BUS_SLOTS - 1 ? 'MUZZLE' : null,
+            echoDmgRatio: 0.90,
+            size: st.size * muzzleSize,
+            critChance: Math.min(0.90, st.critChance + bonusCrit + coreCrit),
+            critMult: st.critMult,
+            knockback: (st.knockback || 35) * (1 + ship.knockbackPct) * muzzleSize,
+            recoil: st.recoil || 12,
+            range: st.range || 760,
         };
 
-        // Chassis positional identity: Slot 1 Breech & Slot 6 Muzzle!
-        if (i === 0) {
-            ch.fireRate *= 1.20;
-            ch.critChance = Math.min(0.95, ch.critChance + 0.15);
-        }
-        if (i === BUS_SLOTS - 1) {
-            ch.size *= 1.35;
-            ch.knockback *= 1.35;
-            ch.damage *= 1.15;
-        }
-        // Smart Cyclotron Loop target (Slot 1 or first Weapon on Bus!)
-        if (loopBonus && loopBonus.targetSlot === i) {
-            ch.damage *= loopBonus.multDamage;
-            ch.fireRate *= loopBonus.multFireRate;
-            ch.projectiles += loopBonus.addProjectiles;
-        }
-
-        // Apply downstream ops + queued nextOps STRICTLY Left -> Right!
-        const applyOp = (op) => {
-            const m = op.def.mod;
-            const scale = op.tierMult * op.ocMult;
-            if (m.addProjectiles) ch.projectiles += Math.round(m.addProjectiles * (op.tier >= 2 ? 1.5 : 1));
-            if (m.multProjectiles) ch.projectiles = Math.min(28, Math.round(ch.projectiles * (m.multProjectiles * (op.tier >= 3 ? 1.5 : op.tier >= 2 ? 1.25 : 1))));
-            if (m.multDamage) ch.damage *= m.multDamage < 1 ? m.multDamage : (1 + (m.multDamage - 1) * scale);
-            if (m.multFireRate) ch.fireRate *= m.multFireRate < 1 ? m.multFireRate : (1 + (m.multFireRate - 1) * scale);
-            if (m.addSpread) ch.spread += m.addSpread;
-            if (m.multSize) ch.size *= m.multSize;
-            if (m.multKnockback) ch.knockback *= m.multKnockback;
-            if (m.multRecoil) ch.recoil *= m.multRecoil;
-            if (m.multSpeed) ch.speed *= m.multSpeed;
-            if (m.addPierce) ch.pierce += Math.round(m.addPierce * (op.tier >= 2 ? 1.5 : 1));
-            if (m.shieldBypass) ch.shieldBypass = Math.min(1, ch.shieldBypass + m.shieldBypass);
-            if (m.echoCount) { ch.echoCount += op.tier >= 2 ? 2 : m.echoCount; ch.echoDmgRatio = m.echoDmgRatio || 0.80; }
-        };
-
-        const orderedOps = [...downstreamOps, ...nextOps].sort((a, b) => a.slotIndex - b.slotIndex);
-        const inheritedAugs = [];
-        for (const op of orderedOps) {
-            applyOp(op);
-            inheritedAugs.push(...op.augments);
-        }
-        nextOps.length = 0;
-
-        // Check immediate neighbors for Resonance Bridge (←→)
-        const neighbors = [i - 1, i + 1].filter(idx => idx >= 0 && idx < BUS_SLOTS);
-        let adjAugCount = 0;
-        for (const ni of neighbors) {
-            const nb = padded[ni];
-            if (!nb) continue;
-            adjAugCount += (nb.augments || []).length;
-            const nbDef = getItemDef(nb.id);
-            if (nbDef && nbDef.dir === 'adjacent') {
-                const nScale = (TIER_MULT[nb.tier || 1] || 1) * (nb.overclocked ? 1.35 : 1);
-                ch.damage *= 1 + ((nbDef.mod.multDamage || 1) - 1) * nScale;
-                ch.fireRate *= 1 + ((nbDef.mod.multFireRate || 1) - 1) * nScale;
-                if (nbDef.mod.shareAugments) inheritedAugs.push(...(nb.augments || []));
-            }
+        // Apply Row 0 Modifiers strictly Left -> Right!
+        // Placing a Modifier to the LEFT of a Gun grants +12% sequencing synergy!
+        for (const m of gunMods) {
+            const md = m.def.mod;
+            const seqBonus = m.col < col ? 1.12 : 1.0;
+            const mp = m.pw * seqBonus;
+            if (md.addProjectiles) ch.projectiles += md.addProjectiles + (m.cell.level >= 3 ? 1 : 0);
+            if (md.multMainDmg) ch.mainDmgMult *= md.multMainDmg;
+            if (md.addSpread) ch.spread += md.addSpread;
+            if (md.addFireRatePct) ch.fireRatePct += md.addFireRatePct * (md.addFireRatePct > 0 ? mp : 1);
+            if (md.multSize) ch.size *= md.multSize;
+            if (md.bounces) ch.bounces += Math.round(md.bounces * (0.8 + 0.2 * mp));
+            if (md.bounceRamp) ch.bounceRamp += md.bounceRamp * mp;
+            if (md.addPierce) ch.pierce += Math.round(md.addPierce * (m.cell.level >= 2 ? 2 : 1));
+            if (md.splitMid) ch.splitMid = true;
+            if (md.addHoming) ch.homing += md.addHoming * (0.85 + 0.15 * mp);
+            if (md.multSpeed) ch.speed *= md.multSpeed;
+            if (md.chains) ch.chains += md.chains + (activeTagTier.bolt >= 2 ? 3 : 0);
+            if (md.chainRange) ch.chainRange = Math.max(ch.chainRange, md.chainRange + (activeTagTier.bolt >= 2 ? 60 : 0));
+            if (md.boltDmg) ch.boltDmg += md.boltDmg * mp * (activeTagTier.bolt >= 2 ? 1.40 : 1.0);
+            if (md.burnDmg) ch.burnDmg += md.burnDmg * mp * (activeTagTier.blaze >= 2 ? 1.60 : 1.0);
+            if (md.frostPower) ch.frostPower += md.frostPower * mp;
+            if (md.echoCount) { ch.echoCount += md.echoCount; ch.echoDmgRatio = md.echoDmgRatio || 0.90; }
         }
 
-        // Trigger Relay hooks
-        for (const link of triggerLinks) {
-            if (link.fromSlot === i) {
-                ch.critChance = Math.min(0.95, ch.critChance + link.leftAddCrit);
-                ch.damage *= link.leftMultDamage;
-            }
-            if (link.toSlot === i) {
-                inheritedAugs.push(...link.relayAugments);
-            }
-        }
+        // Apply global Attack Power bucket!
+        ch.damage = ch.baseAtk * atkMult * ch.mainDmgMult;
+        ch.elementalAtk = ch.baseAtk * atkMult; // Archero 2 rule: elemental/proc scaling ignores main-bullet trade-off penalties!
+        ch.fireRate = Math.max(0.35, Math.min(20, ch.fireRateBase * Math.max(0.45, 1 + ch.fireRatePct)));
+        ch.projectiles = Math.max(1, Math.min(20, Math.round(ch.projectiles)));
+        ch.size = Math.max(3, Math.min(22, ch.size));
+        return ch;
+    });
 
-        const loopAugs = (loopBonus && loopBonus.targetSlot === i) ? loopBonus.augments : [];
-        const allAugs = [...(s.augments || []), ...inheritedAugs, ...loopAugs];
-        for (const aug of allAugs) applyAugmentToChannel(ch, aug, adjAugCount, activeThreats);
+    // 5. Compile Row 2 (AUX / SWARM — Orbs, Strikes, Meteors, Drones, Fields!)
+    const primaryAtk = channels[0].elementalAtk;
+    const aux = {
+        power: primaryAtk,
+        orbs: 0,
+        orbElement: null,
+        orbLasers: false,
+        orbWeb: false,
+        orbDmgMult: 1.0,
+        strikes: 0,
+        strikeDouble: false,
+        strikeBeams: false,
+        strikeDmgMult: 1.0,
+        magicBridge: activeTagTier.void >= 2, // Row 3 Aux inherits Row 1 Bolt/Blaze/Frost!
+        meteors: 0,
+        superMeteor: false,
+        drones: 0,
+        droneElement: 'frost',
+        spriteKing: false,
+        droneDmgMult: 1.0,
+        slowField: 0,
+        vulnField: 0,
+        speedMult: 1.0,
+        radiusMult: 1.0,
+    };
 
-        ch.projectiles = Math.max(1, Math.min(28, Math.round(ch.projectiles)));
-        ch.fireRate = Math.max(0.25, Math.min(24, ch.fireRate));
-        ch.size = Math.max(3, Math.min(26, ch.size));
-        channels.push(ch);
+    for (let c = 0; c < GRID_COLS; c++) {
+        const cell = g[2][c];
+        if (!cell) continue;
+        const def = getCardDef(cell.id);
+        if (!def?.aux) continue;
+        const pw = cellPower(2, c);
+        const a = def.aux;
+        // Column identity on Row 2: Col 0 Trigger Speed, Col 1 Aux DMG, Col 2 AoE/Web Radius
+        if (c === 0) aux.speedMult *= 1.18;
+        if (c === 1) { aux.orbDmgMult *= 1.20; aux.strikeDmgMult *= 1.20; aux.droneDmgMult *= 1.20; }
+        if (c === 2) aux.radiusMult *= 1.25;
+
+        if (a.orbs) aux.orbs += a.orbs;
+        if (a.orbElement) aux.orbElement = a.orbElement;
+        if (a.orbLasers) aux.orbLasers = true;
+        if (a.orbWeb) aux.orbWeb = true;
+        if (a.orbDmgPct) aux.orbDmgMult += a.orbDmgPct * pw;
+        if (a.strikes) aux.strikes += a.strikes * pw;
+        if (a.strikeDouble) aux.strikeDouble = true;
+        if (a.strikeBeams) aux.strikeBeams = true;
+        if (a.strikeDmgPct) aux.strikeDmgMult += a.strikeDmgPct * pw;
+        if (a.meteors) aux.meteors += a.meteors * pw;
+        if (a.superMeteor) aux.superMeteor = true;
+        if (a.drones) aux.drones += a.drones;
+        if (a.droneElement) aux.droneElement = a.droneElement;
+        if (a.spriteKing) aux.spriteKing = true;
+        if (a.droneDmgPct) aux.droneDmgMult += a.droneDmgPct * pw;
+        if (a.slowField) aux.slowField = Math.max(aux.slowField, 0.35 * (0.85 + 0.15 * pw));
+        if (a.vulnField) aux.vulnField += a.vulnField * pw;
     }
 
-    const totalMoveSlow = Math.min(0.35, channels.reduce((s, c) => s + c.moveSlowPenalty, 0));
-    const totalScrapBonus = channels.reduce((s, c) => s + c.scrapBonus, 0);
-    const unboundRecoil = !!chips.newtonian_thruster || channels.some(c => c.unboundRecoil);
-    const vampiricThresholds = channels.map(c => c.vampiricKills).filter(v => v > 0);
-    if (chips.heart_core) vampiricThresholds.push(Math.max(12, 24 - chips.heart_core * 4));
-    const vampiricEvery = vampiricThresholds.length ? Math.min(...vampiricThresholds) : 0;
-
-    const dps = estimateBusDps(channels, triggerLinks);
+    // 6. Estimate Combined Rig DPS (Gun + Aux) & Caliber
+    const dps = estimateRigDps(channels, aux, activeTagTier);
     const caliber = caliberForDps(dps.single);
 
     return {
+        grid: g,
         channels,
-        triggerLinks,
-        slotLinks,
-        deadSlots,
-        activeThreats: [...activeThreats],
-        chips,
-        unboundRecoil,
-        vampiricEvery,
+        ship,
+        aux,
+        columns,
+        rowFull,
+        activeTagTier,
+        atkMult,
+        devilCurses: [...(devilCurses || [])],
         dps,
         caliber,
-        totalMoveSlow,
-        totalScrapBonus,
     };
 }
 
-export function estimateBusDps(channels, triggerLinks) {
-    let single = 0;
-    let swarm = 0;
+export function estimateRigDps(channels, aux, activeTagTier) {
+    let gunSingle = 0;
+    let gunSwarm = 0;
     let projPerSec = 0;
-    const bySlot = {};
-    const chBySlot = new Map(channels.map(c => [c.slotIndex, c]));
-
-    const channelBurst = (c) => {
-        const critAvg = 1 + c.critChance * (c.critMult - 1);
-        const echoMult = 1 + c.echoCount * c.echoDmgRatio;
-        const splitMult = c.splitMid ? 1.55 : 1;
-        const clusterMult = c.cluster ? (1 + c.cluster * 0.28) : 1;
-        const singleShot = c.damage * c.projectiles * critAvg * echoMult * splitMult * clusterMult;
-        const aoeFactor = 1
-            + Math.min(2.5, c.pierce * 0.35)
-            + Math.min(2.0, c.chains * 0.45)
-            + (c.blastRadius > 0 ? Math.min(2.5, c.blastRadius / 55) : 0)
-            + Math.min(1.5, c.bounces * 0.3);
-        return { singleShot, swarmShot: singleShot * aoeFactor, projs: c.projectiles * echoMult * (c.splitMid ? 2 : 1) };
-    };
+    const byRow = [0, 0, 0];
 
     for (const c of channels) {
-        if (c.isTriggeredOnly) continue;
-        const b = channelBurst(c);
-        const sDps = b.singleShot * c.fireRate;
-        const aDps = b.swarmShot * c.fireRate;
-        single += sDps;
-        swarm += aDps;
-        projPerSec += b.projs * c.fireRate;
-        bySlot[c.slotIndex] = Math.round(sDps);
+        const critAvg = 1 + c.critChance * (c.critMult - 1);
+        const echoMult = 1 + c.echoCount * c.echoDmgRatio;
+        const splitMult = c.splitMid ? 1.85 : 1;
+        const bulletShot = c.damage * c.projectiles * critAvg * echoMult * splitMult;
+        const elemProc = c.elementalAtk * (c.boltDmg * 0.9 + c.burnDmg * 0.7 + c.frostPower * 0.35) * c.projectiles * echoMult * (c.splitMid ? 2.2 : 1);
+        const sDps = (bulletShot + elemProc) * c.fireRate;
+        const aoe = 1 + Math.min(2.2, c.pierce * 0.3) + Math.min(2.0, c.chains * 0.35) + Math.min(1.4, c.bounces * 0.35);
+        gunSingle += sDps;
+        gunSwarm += sDps * aoe;
+        projPerSec += c.projectiles * echoMult * (c.splitMid ? 3 : 1) * c.fireRate;
     }
+    byRow[0] = Math.round(gunSingle);
 
-    // Triggered relay payloads now fire at 100% power!
-    for (const link of triggerLinks) {
-        const src = chBySlot.get(link.fromSlot);
-        const dst = chBySlot.get(link.toSlot);
-        if (!src || !dst) continue;
-        const triggerRate = link.type === 'crit'
-            ? Math.min(1 / link.icd, src.fireRate * src.projectiles * src.critChance)
-            : Math.min(1 / link.icd, 2.2);
-        const b = channelBurst(dst);
-        const sDps = b.singleShot * triggerRate * 1.0;
-        const aDps = b.swarmShot * triggerRate * 1.05;
-        single += sDps;
-        swarm += aDps;
-        projPerSec += b.projs * triggerRate;
-        bySlot[dst.slotIndex] = Math.round((bySlot[dst.slotIndex] || 0) + sDps);
-    }
+    let auxDps = 0;
+    const ap = aux.power * aux.speedMult;
+    if (aux.orbs > 0) auxDps += ap * aux.orbs * (aux.orbWeb ? 1.8 : 0.9) * aux.orbDmgMult + (aux.orbLasers ? ap * 2.2 : 0);
+    if (aux.strikes > 0) auxDps += ap * aux.strikes * (aux.strikeDouble ? 2 : 1) * (aux.strikeBeams ? 2.4 : 1.1) * aux.strikeDmgMult;
+    if (aux.meteors > 0) auxDps += ap * aux.meteors * (aux.superMeteor ? 3.0 : 1.4);
+    if (aux.drones > 0) auxDps += ap * aux.drones * (aux.spriteKing ? 2.6 : 1.1) * aux.droneDmgMult;
+    if (aux.vulnField > 0) gunSingle *= (1 + aux.vulnField * 0.5);
+    if (activeTagTier.bolt >= 3) auxDps *= 1.35;
+    if (activeTagTier.blaze >= 3) gunSwarm *= 1.35;
+    byRow[2] = Math.round(auxDps);
 
     return {
-        single: Math.round(single),
-        swarm: Math.round(swarm),
+        single: Math.round(gunSingle + auxDps),
+        swarm: Math.round(gunSwarm + auxDps * 1.45),
         projPerSec: Math.round(projPerSec * 10) / 10,
-        bySlot,
+        byRow,
     };
 }
 
 export function caliberForDps(dps) {
-    if (dps >= 4500) return { label: 'OMEGA PLANET CRACKER', tier: 6, color: '#ff527a' };
-    if (dps >= 2000) return { label: 'MK-V ORBITAL CANNON',  tier: 5, color: '#ffd147' };
-    if (dps >= 900)  return { label: 'MK-IV SIEGE BATTERY',  tier: 4, color: '#d96bff' };
-    if (dps >= 380)  return { label: 'MK-III HEAVY LANCE',   tier: 3, color: '#38a8ff' };
-    if (dps >= 160)  return { label: 'MK-II ASSAULT RIG',    tier: 2, color: '#52ffb8' };
-    return { label: 'MK-I VECTOR CARBINES', tier: 1, color: '#8ea8b3' };
+    if (dps >= 3200) return { label: 'OMEGA GAME-BREAKER',   tier: 6, color: '#ff527a' };
+    if (dps >= 1500) return { label: 'MK-V ORBITAL TITAN',   tier: 5, color: '#ffd147' };
+    if (dps >= 700)  return { label: 'MK-IV SIEGE MATRIX',   tier: 4, color: '#d96bff' };
+    if (dps >= 320)  return { label: 'MK-III ASSAULT RIG',   tier: 3, color: '#38a8ff' };
+    if (dps >= 150)  return { label: 'MK-II VECTOR FRAME',   tier: 2, color: '#52ffb8' };
+    return { label: 'MK-I SCOUT CHASSIS', tier: 1, color: '#8ea8b3' };
 }
 
 /**
- * 1-Tap Auto-Sort Optimizer!
- * Evaluates all distinct permutations of the 6 slots (at most 720 -> <3ms)
- * and finds the mathematically strongest Left->Right arrangement!
+ * 1-Tap 216-Permutation Auto-Aligner!
+ * Tests every possible column permutation across all 3 rows (6 * 6 * 6 = 216, <1.5ms)
+ * to maximize Vertical Column Resonances + Horizontal Gun Sequencing!
  */
-export function autoOptimizeBus(slots, metaBonuses = {}, shipChips = []) {
-    const items = Array.from({ length: BUS_SLOTS }, (_, i) => slots[i] || null);
-    const nonNull = items.filter(Boolean);
-    if (nonNull.length <= 1) return items;
+const PERMS3 = [
+    [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0],
+];
 
-    let bestOrder = items.slice();
+export function autoAlignRig(grid, metaBonuses = {}, devilCurses = []) {
+    const base = cloneGrid(grid);
+    let best = base;
     let bestScore = -1;
-    const seen = new Set();
 
-    const evalArr = (arr) => {
-        const key = arr.map(s => (s ? `${s.id}:${s.tier}:${s.overclocked ? 1 : 0}:${s.augments.length}` : '_')).join('|');
-        if (seen.has(key)) return;
-        seen.add(key);
-        const c = compileFiringBus(arr, metaBonuses, shipChips);
-        const deadPenalty = Object.keys(c.deadSlots).length * 25;
-        const score = c.dps.single + c.dps.swarm * 0.22 - deadPenalty;
-        if (score > bestScore) {
-            bestScore = score;
-            bestOrder = arr.slice();
-        }
-    };
-
-    const used = new Array(BUS_SLOTS).fill(false);
-    const cur = new Array(BUS_SLOTS);
-    const permute = (depth) => {
-        if (depth === BUS_SLOTS) {
-            evalArr(cur);
-            return;
-        }
-        const triedNull = { done: false };
-        for (let i = 0; i < BUS_SLOTS; i++) {
-            if (used[i]) continue;
-            if (items[i] === null) {
-                if (triedNull.done) continue;
-                triedNull.done = true;
+    for (const p0 of PERMS3) {
+        const r0 = [base[0][p0[0]], base[0][p0[1]], base[0][p0[2]]];
+        for (const p1 of PERMS3) {
+            const r1 = [base[1][p1[0]], base[1][p1[1]], base[1][p1[2]]];
+            for (const p2 of PERMS3) {
+                const r2 = [base[2][p2[0]], base[2][p2[1]], base[2][p2[2]]];
+                const candidate = [r0, r1, r2];
+                const c = compileRig(candidate, metaBonuses, devilCurses);
+                const colBonus = c.columns.reduce((s, col) => s + (col.tier === 3 ? 500 : 180), 0);
+                const score = c.dps.single + c.dps.swarm * 0.2 + colBonus;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = candidate;
+                }
             }
-            used[i] = true;
-            cur[depth] = items[i];
-            permute(depth + 1);
-            used[i] = false;
         }
-    };
-    permute(0);
-    return bestOrder;
+    }
+    return best;
 }
 
-/**
- * Preview exact DPS delta if a player buys/drafts a Weapon/Modifier (auto-merges or places in best slot!).
- */
-export function previewItemDelta(slots, itemId, metaBonuses = {}, shipChips = []) {
-    const before = compileFiringBus(slots, metaBonuses, shipChips).dps.single;
-    const clone = slots.map(s => (s ? { ...s, augments: (s.augments || []).map(a => ({ ...a })) } : null));
-    const mergeIdx = findMergeTarget(clone, itemId);
-    if (mergeIdx >= 0) {
-        mergeIntoSlot(clone, mergeIdx);
+/** Preview exact DPS & Column Link gain if the player drafts a given card! */
+export function previewDraftCard(grid, cardId, stamp = null, metaBonuses = {}, devilCurses = []) {
+    const def = getCardDef(cardId);
+    if (!def) return { before: 0, after: 0, pct: 0, mode: 'new', colSynergy: false };
+    const beforeComp = compileRig(grid, metaBonuses, devilCurses);
+    const clone = cloneGrid(grid);
+    const existing = findCardInGrid(clone, cardId);
+    let mode = 'new';
+
+    if (existing) {
+        mode = 'upgrade';
+        clone[existing.row][existing.col].level = Math.min(3, (clone[existing.row][existing.col].level || 1) + 1);
+        if (stamp) clone[existing.row][existing.col].stamp = stamp;
     } else {
-        const emptyIdx = clone.findIndex(s => s === null);
-        if (emptyIdx < 0) return { before, after: before, pct: 0, full: true };
-        clone[emptyIdx] = makeItemInstance(itemId);
+        const emptyCol = clone[def.row].findIndex(x => x === null);
+        if (emptyCol >= 0) {
+            clone[def.row][emptyCol] = makeCell(cardId, 1, stamp);
+        } else {
+            mode = 'replace';
+            // Preview replacing the lowest-level cell in that row
+            let lowIdx = 0;
+            for (let c = 1; c < GRID_COLS; c++) {
+                if ((clone[def.row][c]?.level || 1) < (clone[def.row][lowIdx]?.level || 1)) lowIdx = c;
+            }
+            clone[def.row][lowIdx] = makeCell(cardId, 1, stamp);
+        }
     }
-    // Check optimal placement so preview shows true potential!
-    const best = autoOptimizeBus(clone, metaBonuses, shipChips);
-    const after = compileFiringBus(best, metaBonuses, shipChips).dps.single;
-    const pct = before > 0 ? Math.round(((after - before) / before) * 100) : 100;
-    return { before, after, pct, full: false, isMerge: mergeIdx >= 0 };
-}
-
-/** Preview best DPS delta if an Augment is socketed into an available slot. */
-export function previewAugmentDelta(slots, aug, metaBonuses = {}, shipChips = []) {
-    const before = compileFiringBus(slots, metaBonuses, shipChips).dps.single;
-    let bestAfter = before;
-    for (let i = 0; i < slots.length; i++) {
-        const s = slots[i];
-        if (!s || s.augments.length >= s.sockets) continue;
-        const clone = slots.map(sl => (sl ? { ...sl, augments: (sl.augments || []).map(a => ({ ...a })) } : null));
-        clone[i].augments.push({ ...aug });
-        const after = compileFiringBus(clone, metaBonuses, shipChips).dps.single;
-        if (after > bestAfter) bestAfter = after;
-    }
-    const pct = before > 0 ? Math.round(((bestAfter - before) / before) * 100) : 0;
-    return { before, after: bestAfter, pct };
+    const aligned = autoAlignRig(clone, metaBonuses, devilCurses);
+    const afterComp = compileRig(aligned, metaBonuses, devilCurses);
+    const pct = beforeComp.dps.single > 0
+        ? Math.round(((afterComp.dps.single - beforeComp.dps.single) / beforeComp.dps.single) * 100)
+        : 100;
+    return {
+        before: beforeComp.dps.single,
+        after: afterComp.dps.single,
+        pct,
+        mode,
+        newColLinks: afterComp.columns.length - beforeComp.columns.length,
+    };
 }

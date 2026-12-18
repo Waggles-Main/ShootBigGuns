@@ -1,84 +1,65 @@
 // Pure Adaptive Architect AI Director, Geometry Wars Formation Spawner,
-// Archero-style Post-Wave 3-Card Draft Generator, and Deterministic Shop Generator.
+// Pure Archero-2 Draft Generator (Act 1->2->3 Rarity Gating), and
+// Randomly Scattered Special Events (Devil, Angel, Valkyrie, Overdrive Forge).
 // Zero DOM dependencies — directly testable in node --test.
 
-import { makeRng, pickWeighted, seededShuffle } from './prng.js';
+import { makeRng, seededShuffle } from './prng.js';
 import {
-    WEAPONS, MODIFIERS, AUGMENTS, SHIP_CHIPS, SOCKET_TOOLS, BOUNTIES,
-    RARITIES, ENEMIES, BOSSES, ASCENSIONS, waveConfig,
+    CARDS, RARITIES, DEVIL_CURSES, ENEMIES, BOSSES, ASCENSIONS, waveConfig,
 } from './catalog.js';
-import { compileFiringBus, countChips } from './gun-engine.js';
+import { compileRig, findCardInGrid } from './gun-engine.js';
 
 export function initialTelemetry() {
     return {
         wavesCompleted: 0,
         lastHullLost: 0,
         avgMoveSpeed: 180,
-        pierceRatio: 0,
-        aoeRatio: 0,
-        trackingRatio: 0,
-        linearRatio: 0,
-        peakDps: 80,
     };
 }
 
 /**
- * Analyze the player's current 6-slot Firing Bus + Ship Chips + Telemetry to build
- * a dense Geometry Wars formation wave plan with DOOM-chess counter-roles,
- * always-achievable 3-star quotas, and Pact Enemy Threats.
+ * Analyze the player's 3x3 Tactical Rig + Telemetry to build a dense Geometry Wars
+ * formation wave plan with DOOM-chess counter-roles, always-achievable 3-star
+ * quotas, and active Devil Curses.
  */
-export function buildArchitectPlan(seed, act, waveInAct, isBoss, slots, telemetry, ascensionTier = 1, shipChips = []) {
+export function buildArchitectPlan(seed, act, waveInAct, isBoss, grid, telemetry, ascensionTier = 1, devilCurses = []) {
     const cfg = waveConfig(act, waveInAct, isBoss);
     const asc = ASCENSIONS[Math.min(ASCENSIONS.length - 1, Math.max(0, ascensionTier - 1))];
     const rng = makeRng(seed, 'architect', act, waveInAct, isBoss ? 'boss' : 'wave');
-    const compiled = compileFiringBus(slots, {}, shipChips);
-    const threats = compiled.activeThreats || [];
+    const compiled = compileRig(grid, {}, devilCurses);
 
-    const channels = compiled.channels;
-    const totalCh = Math.max(1, channels.length);
-    const avgPierce = channels.reduce((s, c) => s + (c.pierce + c.chains), 0) / totalCh;
-    const avgAoe = channels.reduce((s, c) => s + (c.blastRadius > 0 || c.projectiles >= 4 || c.bounces >= 2 ? 1 : 0), 0) / totalCh;
-    const avgTracking = channels.reduce((s, c) => s + (c.homing > 0 || c.chains > 0 || c.spread >= 24 ? 1 : 0), 0) / totalCh;
+    const ch = compiled.channels[0];
+    const hasTracking = ch.homing > 0 || ch.chains > 0 || compiled.aux.strikes > 0 || compiled.aux.orbs > 0;
+    const hasHighPierce = ch.pierce >= 2 || ch.chains >= 3;
+    const isTurret = compiled.ship.standStrong > 0;
 
-    let detected = 'BALANCED VECTOR PROFILE';
-    let counterTag = 'flank';
+    let detected = 'BALANCED RIG PROFILE';
     let counterEnemies = ['flanker', 'weaver'];
     let counterLabel = 'PINCER FLANKERS + WEAVERS';
 
     if (isBoss) {
         const boss = BOSSES[Math.min(3, act)] || BOSSES[3];
         detected = `ACT ${act} TITAN DEPLOYMENT`;
-        counterTag = 'boss';
         counterEnemies = act === 1 ? ['drifter', 'weaver'] : act === 2 ? ['splitter', 'pylon'] : ['aegis', 'curtain', 'sniper'];
         counterLabel = `${boss.name} — ${boss.subtitle}`;
-    } else if (avgTracking < 0.35 && act >= 1) {
-        detected = 'NARROW LINEAR AIM DETECTED';
-        counterTag = 'evasive';
+    } else if (isTurret && act >= 2) {
+        detected = 'STATIONARY FORTRESS DETECTED';
+        counterEnemies = ['pylon', 'curtain', 'sniper'];
+        counterLabel = 'CURTAIN GATES + LASER PYLONS + SNIPERS';
+    } else if (!hasTracking) {
+        detected = 'LINEAR AIM PROFILE DETECTED';
         counterEnemies = act >= 2 ? ['weaver', 'flanker', 'phantom'] : ['weaver', 'flanker'];
-        counterLabel = act >= 2 ? 'WEAVERS + PINCER FLANKERS + PHANTOMS' : 'WEAVER DODGERS + PINCER FLANKERS';
-    } else if (avgAoe >= 0.6 && avgPierce < 1.5) {
-        detected = 'WIDE SPRAY AOE DETECTED';
-        counterTag = 'armored';
-        counterEnemies = act >= 2 ? ['aegis', 'curtain', 'siege'] : ['aegis', 'splitter'];
-        counterLabel = act >= 2 ? 'AEGIS PHALANX + CURTAIN GATES' : 'AEGIS HEX SHIELDS + SPLITTERS';
-    } else if (avgPierce >= 2.2) {
+        counterLabel = act >= 2 ? 'WEAVERS + FLANKERS + PHANTOMS' : 'WEAVER DODGERS + PINCER FLANKERS';
+    } else if (hasHighPierce) {
         detected = 'HIGH PIERCE / CHAIN DETECTED';
-        counterTag = 'gravity';
         counterEnemies = act >= 2 ? ['well', 'curtain', 'leech'] : ['flanker', 'leech'];
         counterLabel = act >= 2 ? 'GRAVITY WELLS + CURTAIN GATES' : 'PINCER FLANKERS + GEOM LEECHES';
-    } else if ((telemetry.avgMoveSpeed || 200) < 130 && act >= 2) {
-        detected = 'STATIC CAMPING DETECTED';
-        counterTag = 'zone';
-        counterEnemies = ['pylon', 'curtain', 'sniper'];
-        counterLabel = 'CONDUIT LASER FENCES + CURTAIN GATES';
     } else {
-        detected = 'HIGH VELOCITY ASSAULT DETECTED';
-        counterTag = 'chaos';
-        counterEnemies = act >= 2 ? ['well', 'pylon', 'curtain'] : ['flanker', 'weaver'];
-        counterLabel = act >= 2 ? 'GRAVITY WELLS + CURTAIN GATES' : 'PINCER FLANKERS + WEAVERS';
+        detected = 'SWARM / AUX ENGINE DETECTED';
+        counterEnemies = act >= 2 ? ['aegis', 'curtain', 'siege'] : ['aegis', 'splitter'];
+        counterLabel = act >= 2 ? 'AEGIS PHALANX + CURTAIN GATES' : 'AEGIS HEX SHIELDS + SPLITTERS';
     }
 
-    // Strict Fairness Guardrails
     const maxCounterShare = ascensionTier >= 3 ? 0.45 : 0.35;
     const mercyFactor = (telemetry.lastHullLost || 0) > 0 ? 0.60 : 1.0;
     const counterShare = isBoss ? 0.25 : Math.min(maxCounterShare, (0.22 + (act - 1) * 0.08) * mercyFactor);
@@ -93,22 +74,12 @@ export function buildArchitectPlan(seed, act, waveInAct, isBoss, slots, telemetr
     const counterBudget = totalThreat * counterShare;
     const fodderBudget = totalThreat - counterBudget;
 
-    const bounty = isBoss ? null : BOUNTIES[Math.floor(rng() * BOUNTIES.length)];
-
-    // Generate dense Geometry Wars Formation Spawns!
     const spawns = [];
     if (!isBoss) {
         const pushFormation = (time, type, count, formation, elite = false) => {
             const t = Math.round(time * 100) / 100;
             for (let k = 0; k < count; k++) {
-                spawns.push({
-                    time: t,
-                    type,
-                    elite,
-                    formation, // 'corner' | 'pincer' | 'ring' | 'edge'
-                    slot: k,
-                    groupSize: count,
-                });
+                spawns.push({ time: t, type, elite, formation, slot: k, groupSize: count });
             }
         };
 
@@ -120,7 +91,6 @@ export function buildArchitectPlan(seed, act, waveInAct, isBoss, slots, telemetr
                 const type = pool[Math.floor(rng() * pool.length)];
                 const def = ENEMIES[type];
                 const t = startSec + rng() * Math.max(0.5, endSec - startSec);
-                // Swarm fodder spawns in juicy squads of 3-5; heavy units in 1-2!
                 const packMax = def.threat <= 1.2 ? 5 : def.threat <= 2.0 ? 3 : 1;
                 const packMin = def.threat <= 1.2 ? 3 : 1;
                 const count = Math.min(
@@ -133,36 +103,27 @@ export function buildArchitectPlan(seed, act, waveInAct, isBoss, slots, telemetr
             }
             for (let e = 0; e < eliteCount; e++) {
                 const type = pool[Math.floor(rng() * pool.length)];
-                pushFormation(
-                    startSec + (endSec - startSec) * ((e + 1) / (eliteCount + 1)),
-                    type, 1, 'edge', true
-                );
+                pushFormation(startSec + (endSec - startSec) * ((e + 1) / (eliteCount + 1)), type, 1, 'edge', true);
             }
         };
 
         const dur = cfg.duration;
-        // Beat 1: Immediate Opening Surge (0.4s..30%) — instant action!
         pushBeat(0.4, dur * 0.30, fodderBudget * 0.35, basePool, 0);
-        // Beat 2: Architect Counter-Squad + Formations (30%..72%)
         const elites = (act >= 2 || ascensionTier >= 3) ? (act === 3 ? 2 : 1) : (waveInAct === 3 ? 1 : 0);
         pushBeat(dur * 0.28, dur * 0.72, counterBudget, counterEnemies, elites);
         pushBeat(dur * 0.30, dur * 0.70, fodderBudget * 0.30, basePool, 0);
-        // Beat 3: Climax Swell (72%..88%) — huge Geometry Wars finale!
         pushBeat(dur * 0.72, dur * 0.88, fodderBudget * 0.35, [...basePool, counterEnemies[0]], act >= 2 ? 1 : 0);
 
-        // Pact Threat: tough_snipers adds extra Snipers!
-        if (threats.includes('tough_snipers')) {
+        if (devilCurses.includes('tough_snipers')) {
             for (let k = 0; k < 2 + act; k++) {
                 pushFormation(dur * (0.2 + k * 0.16), 'sniper', 1, 'edge', false);
             }
         }
         spawns.sort((a, b) => a.time - b.time);
-
-        // Dynamic, 100% mathematically achievable 3-star quota (~78% of non-shard spawns)!
         cfg.quota = Math.max(16, Math.round(spawns.length * 0.78));
     }
 
-    const pactHpMult = threats.includes('tough_snipers') ? 1.25 : 1.0;
+    const curseHpMult = devilCurses.includes('tough_snipers') ? 1.22 : 1.0;
 
     return {
         cfg,
@@ -170,177 +131,162 @@ export function buildArchitectPlan(seed, act, waveInAct, isBoss, slots, telemetr
         isBoss,
         bossId: isBoss ? (BOSSES[Math.min(3, act)]?.id || 'omnigon_core') : null,
         detected,
-        counterTag,
         counterLabel,
         counterShare: Math.round(counterShare * 100),
         mercyActive: mercyFactor < 1,
-        activeThreats: threats,
-        bounty,
+        activeThreats: [...devilCurses],
         spawns,
-        hpMult: cfg.hpScale * asc.hpMult * pactHpMult,
+        hpMult: cfg.hpScale * asc.hpMult * curseHpMult,
         spdMult: asc.spdMult,
     };
 }
 
 /**
- * Archero-style Pick-1-of-3 Post-Wave Draft!
- * Always offers 3 distinct, color-coded choices:
- *   1. Firepower (Gun or Modifier — auto-mergeable if already owned!)
- *   2. Ship Chip (Dota-style Hull / Speed / Regen / Thorns / Caustic / Recoil-Surfing!)
- *   3. Augment (Behavior-changing Augment — Act 2+ / Tier 2+ can roll Pact Augments!)
+ * Pure Archero-2 Draft Generator (Strict Act 1 -> 2 -> 3 Rarity Gating!).
+ * Offers 3 cards — ALWAYS 1 from Row 0 (GUN), 1 from Row 1 (SHIP), 1 from Row 2 (AUX)
+ * so every single wave gives clean, balanced build agency across the entire 3x3 grid!
+ * - Act 1: Fine & Rare ONLY (prevents breaking the game by Wave 1-2!)
+ * - Act 2: Fine, Rare, and Epic Synergies unlock!
+ * - Act 3+: Rare, Epic, and Legendary Game-Breakers unlock!
  */
-export function rollWaveDraft(seed, act, waveInAct, slots, shipChips = [], ascensionTier = 1) {
-    const rng = makeRng(seed, 'wave-draft', act, waveInAct);
-    const asc = ASCENSIONS[Math.min(ASCENSIONS.length - 1, Math.max(0, ascensionTier - 1))];
-    const normalWeapons = WEAPONS.filter(w => !w.mythic);
-    const ownedIds = new Set(slots.filter(Boolean).map(s => s.id));
-    const chipCounts = countChips(shipChips);
+export function rollArcheroDraft(seed, draftKey, act, grid, metaBonuses = {}, forceHighRarity = false) {
+    const rng = makeRng(seed, 'draft', draftKey);
+    const fortune = metaBonuses.fortune || 0;
 
-    // Card 1: Gun or Modifier (50% chance to offer a mergeable duplicate if player has < 3 tier!)
-    const mergeablePool = [...normalWeapons, ...MODIFIERS].filter(it => {
-        const s = slots.find(sl => sl && sl.id === it.id && (sl.tier || 1) < 3);
-        return !!s;
-    });
-    const useMerge = mergeablePool.length > 0 && rng() < 0.42;
-    const itemPool = useMerge
-        ? mergeablePool
-        : [...normalWeapons, ...MODIFIERS].filter(it => !ownedIds.has(it.id) || rng() < 0.3);
-    const pickItem = itemPool[Math.floor(rng() * itemPool.length)] || normalWeapons[0];
+    const allowedRarities = (rowAct) => {
+        if (forceHighRarity) return rowAct >= 2 ? ['epic', 'legendary'] : ['rare', 'epic'];
+        if (rowAct <= 1) return ['fine', 'rare'];
+        if (rowAct === 2) return ['fine', 'rare', 'epic'];
+        return ['rare', 'epic', 'legendary'];
+    };
 
-    // Card 2: Ship Chip (respect maxStacks!)
-    const validChips = SHIP_CHIPS.filter(c => (chipCounts[c.id] || 0) < c.maxStacks);
-    const pickChip = validChips.length
-        ? validChips[Math.floor(rng() * validChips.length)]
-        : SHIP_CHIPS[0];
+    const rarityWeight = (r) => {
+        const luck = 1 + fortune * 0.14;
+        if (r === 'legendary') return (act >= 3 ? 24 : 10) * luck;
+        if (r === 'epic') return (act >= 2 ? 36 : 16) * luck;
+        if (r === 'rare') return 42;
+        return 38;
+    };
 
-    // Card 3: Augment (Act 2+ or Tier 2+ can offer Enemy-Buffing Pact Augments!)
-    const allowPacts = act >= 2 || asc.corrupted;
-    const rollPact = allowPacts && rng() < (act >= 2 ? 0.40 : 0.25);
-    const augPool = AUGMENTS.filter(a => (rollPact ? a.corrupted : !a.corrupted));
-    const pickAug = augPool[Math.floor(rng() * augPool.length)] || AUGMENTS[0];
-    const augRarity = pickAug.corrupted
-        ? 'corrupted'
-        : (act >= 3 ? 'rare' : act === 2 ? (rng() < 0.45 ? 'rare' : 'uncommon') : (rng() < 0.35 ? 'uncommon' : 'common'));
+    const picks = [];
+    for (let row = 0; row < 3; row++) {
+        const allowed = new Set(allowedRarities(act));
+        // Filter out cards already at Max Level (Lv.3)
+        let pool = CARDS.filter(c => {
+            if (c.row !== row || !allowed.has(c.rarity)) return false;
+            const found = findCardInGrid(grid, c.id);
+            if (found && (grid[found.row][found.col]?.level || 1) >= 3) return false;
+            return true;
+        });
+        if (!pool.length) pool = CARDS.filter(c => c.row === row);
 
-    return [
-        { type: 'item', id: pickItem.id, sockets: pickItem.sockets || 1 },
-        { type: 'chip', id: pickChip.id },
-        { type: 'augment', id: pickAug.id, rarity: augRarity, purified: false },
-    ];
+        // Weighted pick with slight bonus if card shares a Tag already on the grid (rewards building a Column!)
+        const gridTags = new Set();
+        for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 3; c++) {
+                const cell = grid[r]?.[c];
+                if (cell) {
+                    const d = CARDS.find(x => x.id === cell.id);
+                    if (d) gridTags.add(d.tag);
+                }
+            }
+        }
+        let totalW = 0;
+        const weights = pool.map(c => {
+            let w = rarityWeight(c.rarity);
+            if (gridTags.has(c.tag)) w *= 1.35;
+            totalW += w;
+            return w;
+        });
+        let roll = rng() * totalW;
+        let chosen = pool[pool.length - 1];
+        for (let i = 0; i < pool.length; i++) {
+            roll -= weights[i];
+            if (roll <= 0) { chosen = pool[i]; break; }
+        }
+        picks.push({ id: chosen.id, stamp: null });
+    }
+    return picks;
 }
 
 /**
- * Clean, Focused Deterministic Shop Stock Generator:
- *   - 3 Guns/Modifiers (with gentle Act 2-3 price scaling)
- *   - 2 Augments (Pact Augments appear from Act 2+ or Ascension 2+)
- *   - 1 Ship Chip
- *   - 1 Utility / Socket Tool
+ * Randomly Scattered Archero-2 Special Events between waves!
+ * - 'devil':    😈 Devil's Deal (Early Epic/Legendary Crimson-Stamped Card for -1 Max Hull OR Enemy Curse!)
+ * - 'angel':    😇 Angel's Sanctuary (Heal + Max Hull, Cleanse Devil Curse, or Rank Up a cell!)
+ * - 'valkyrie': ⚔ Valkyrie's Trial (Pick 1 of 2 High-Rarity Cards OR Upgrade 2 Random Cells!)
+ * - 'forge':    🔧 Overdrive Forge (Stamp Gold +35% Overclock on any cell OR +1 Overdrive Bomb!)
+ * Guaranteed after a Boss (Devil if flawless, else Valkyrie); randomly ~48% on regular waves!
  */
-export function rollShopStock(seed, shopKey, rerollIndex, act, ascensionTier, metaBonuses = {}, locked = {}, shipChips = []) {
-    const rng = makeRng(seed, 'shop', shopKey, rerollIndex);
-    const socketsRank = metaBonuses.sockets || 0;
-    const asc = ASCENSIONS[Math.min(ASCENSIONS.length - 1, Math.max(0, ascensionTier - 1))];
-    const normalWeapons = WEAPONS.filter(w => !w.mythic);
-    const allNormalItems = [...normalWeapons, ...MODIFIERS];
-    const priceScale = act === 1 ? 1.0 : act === 2 ? 1.22 : 1.42;
-    const allowPacts = act >= 2 || asc.corrupted;
+export function rollRandomEvent(seed, eventKey, act, waveInAct, wasBoss, hullLostThisWave, hull, maxHull, grid, devilCurses = [], ascensionTier = 1, metaBonuses = {}) {
+    const rng = makeRng(seed, 'event', eventKey);
+    const fortune = metaBonuses.fortune || 0;
 
-    const itemWeight = (it) => {
-        const r = RARITIES[it.rarity || 'common'];
-        let w = r.weight;
-        if (act >= 2 && it.rarity !== 'common') w *= 1.45;
-        if (act >= 3 && (it.rarity === 'rare' || it.rarity === 'legendary')) w *= 1.85;
-        return w;
+    let kind = null;
+    if (wasBoss) {
+        kind = hullLostThisWave === 0 ? 'devil' : 'valkyrie';
+    } else {
+        // Scattered ~52% chance on regular waves (higher on Fortune or hurt!)
+        const triggerChance = 0.50 + fortune * 0.04 + (hull < maxHull ? 0.12 : 0) + (ascensionTier >= 2 ? 0.06 : 0);
+        if (rng() > triggerChance) return null;
+
+        const weights = [
+            { kind: 'devil',    w: (hullLostThisWave === 0 ? 34 : 20) + (ascensionTier >= 2 ? 8 : 0) },
+            { kind: 'angel',    w: hull < maxHull ? 36 : 18 },
+            { kind: 'valkyrie', w: 26 },
+            { kind: 'forge',    w: act >= 2 ? 24 : 12 },
+        ];
+        const total = weights.reduce((s, x) => s + x.w, 0);
+        let roll = rng() * total;
+        kind = 'valkyrie';
+        for (const entry of weights) {
+            roll -= entry.w;
+            if (roll <= 0) { kind = entry.kind; break; }
+        }
+    }
+
+    if (kind === 'devil') {
+        // Offers an early Epic (Act 1) or Legendary (Act 2+) with a Crimson Devil Stamp (+55% power)!
+        const targetRar = act >= 2 ? ['epic', 'legendary'] : ['epic'];
+        const pool = seededShuffle(CARDS.filter(c => targetRar.includes(c.rarity)), rng);
+        const offerCard = pool[0] || CARDS[0];
+        const unusedCurses = DEVIL_CURSES.filter(c => !devilCurses.includes(c.id));
+        const curse = unusedCurses.length
+            ? unusedCurses[Math.floor(rng() * unusedCurses.length)]
+            : DEVIL_CURSES[Math.floor(rng() * DEVIL_CURSES.length)];
+        return {
+            kind: 'devil',
+            title: 'THE DEVIL APPEARS',
+            subtitle: 'Power before its time — if you dare pay the price.',
+            offerCard: { id: offerCard.id, stamp: 'devil' },
+            canPayBlood: maxHull > 1,
+            curse,
+        };
+    }
+
+    if (kind === 'angel') {
+        return {
+            kind: 'angel',
+            title: 'ANGEL\'S SANCTUARY',
+            subtitle: 'A quiet breath between neon storms. Choose one blessing:',
+            canCleanse: devilCurses.length > 0,
+            curseToCleanse: devilCurses[0] || null,
+        };
+    }
+
+    if (kind === 'valkyrie') {
+        const targetRar = act >= 2 ? ['epic', 'legendary'] : ['rare', 'epic'];
+        const pool = seededShuffle(CARDS.filter(c => targetRar.includes(c.rarity)), rng);
+        return {
+            kind: 'valkyrie',
+            title: 'VALKYRIE\'S CHOICE',
+            subtitle: 'Claim a prized Relic or temper your existing 3×3 Rig.',
+            cards: [{ id: pool[0].id, stamp: null }, { id: pool[1].id, stamp: null }],
+        };
+    }
+
+    return {
+        kind: 'forge',
+        title: 'OVERDRIVE FORGE',
+        subtitle: 'Supercharge one mounted card with a Gold Seal (+35% power) or stock Overdrive.',
     };
-
-    const rollRarity = () => {
-        if (allowPacts && rng() < 0.24) return 'corrupted';
-        const luck = 1 + socketsRank * 0.12 + (act - 1) * 0.35;
-        const r = rng() * 100;
-        if (r < 6 * luck) return 'legendary';
-        if (r < 20 * luck) return 'rare';
-        if (r < 48 * luck) return 'uncommon';
-        return 'common';
-    };
-
-    const items = [];
-    const chosenIds = new Set();
-    for (let i = 0; i < 3; i++) {
-        if (locked.items && locked.items[i]) {
-            items.push({ ...locked.items[i], locked: true });
-            chosenIds.add(locked.items[i].id);
-            continue;
-        }
-        let pool = allNormalItems.filter(it => !chosenIds.has(it.id));
-        if (shopKey === '1-1' && rerollIndex === 0) {
-            if (i === 0) pool = normalWeapons.filter(it => !chosenIds.has(it.id) && it.cost <= 18);
-            if (i === 1) pool = MODIFIERS.filter(it => !chosenIds.has(it.id) && it.cost <= 19);
-        }
-        const picked = pickWeighted(pool, itemWeight, rng);
-        chosenIds.add(picked.id);
-        const bonusSocket = rng() < (socketsRank * 0.10 + (act - 1) * 0.08) ? 1 : 0;
-        items.push({
-            id: picked.id,
-            kind: picked.kind,
-            cost: Math.round(picked.cost * priceScale),
-            sockets: Math.min(3, (picked.sockets || 1) + bonusSocket),
-            sold: false,
-            locked: false,
-        });
-    }
-
-    const augments = [];
-    const chosenAugs = new Set();
-    const normalAugs = AUGMENTS.filter(a => !a.corrupted);
-    const pactAugs = AUGMENTS.filter(a => a.corrupted);
-    for (let i = 0; i < 2; i++) {
-        if (locked.augments && locked.augments[i]) {
-            augments.push({ ...locked.augments[i], locked: true });
-            chosenAugs.add(locked.augments[i].id);
-            continue;
-        }
-        const rarity = rollRarity();
-        const pool = (rarity === 'corrupted' ? pactAugs : normalAugs).filter(a => !chosenAugs.has(a.id));
-        const picked = pool.length ? pool[Math.floor(rng() * pool.length)] : normalAugs[0];
-        chosenAugs.add(picked.id);
-        const rMult = rarity === 'legendary' ? 1.55 : rarity === 'rare' ? 1.3 : rarity === 'uncommon' ? 1.12 : rarity === 'corrupted' ? 1.25 : 1.0;
-        augments.push({
-            id: picked.id,
-            rarity,
-            purified: false,
-            cost: Math.round(picked.cost * rMult * (act >= 3 ? 1.2 : 1.0)),
-            sold: false,
-            locked: false,
-        });
-    }
-
-    // 1 Ship Chip
-    const chipCounts = countChips(shipChips);
-    const validChips = SHIP_CHIPS.filter(c => (chipCounts[c.id] || 0) < c.maxStacks);
-    let chipPick = null;
-    if (locked.chip) {
-        chipPick = { ...locked.chip, locked: true };
-    } else if (validChips.length) {
-        const c = validChips[Math.floor(rng() * validChips.length)];
-        chipPick = { id: c.id, cost: Math.round(c.cost * priceScale), sold: false, locked: false };
-    }
-
-    // 1 Socket / Utility Tool
-    const toolPool = SOCKET_TOOLS.filter(t => t.id !== 'purifier' || allowPacts);
-    const toolPick = (locked.tool)
-        ? { ...locked.tool, locked: true }
-        : { ...toolPool[Math.floor(rng() * toolPool.length)], sold: false, locked: false };
-
-    return { items, augments, chip: chipPick, tool: toolPick };
-}
-
-export function rollBossDraft(seed, act, ascensionTier) {
-    const rng = makeRng(seed, 'boss-draft', act);
-    const allowPacts = act >= 1 || ascensionTier >= 2;
-    const pool = seededShuffle(AUGMENTS.filter(a => !a.corrupted || allowPacts), rng);
-    return pool.slice(0, 3).map(a => ({
-        id: a.id,
-        rarity: a.corrupted ? 'corrupted' : (act >= 2 ? 'legendary' : 'rare'),
-        purified: false,
-    }));
 }

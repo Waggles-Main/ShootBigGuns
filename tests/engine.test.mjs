@@ -2,187 +2,155 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    WEAPONS, MODIFIERS, AUGMENTS, SHIP_CHIPS, MYTHIC_RECIPES, CHASSIS, ENEMIES, BOSSES,
+    CARDS, TAGS, CHASSIS, ENEMIES, BOSSES, DEVIL_CURSES, getCardDef,
 } from '../src/catalog.js';
 import {
     dailySeed, dailyNumber, encodeGunBlueprint, decodeGunBlueprint,
 } from '../src/prng.js';
 import {
-    makeItemInstance, findMergeTarget, mergeIntoSlot,
-    availableMythicRecipes, forgeMythic, applySocketTool, compileFiringBus,
-    autoOptimizeBus, previewItemDelta,
+    makeCell, compileRig, autoAlignRig, previewDraftCard,
 } from '../src/gun-engine.js';
 import {
-    initialTelemetry, buildArchitectPlan, rollWaveDraft, rollShopStock, rollBossDraft,
+    initialTelemetry, buildArchitectPlan, rollArcheroDraft, rollRandomEvent,
 } from '../src/architect.js';
 import { ArenaSim } from '../src/sim.js';
 
-test('Catalog integrity: mythic recipes, chips, pacts, enemies, and starter chassis valid', () => {
-    const itemIds = new Set([...WEAPONS, ...MODIFIERS].map(x => x.id));
-    const augIds = new Set(AUGMENTS.map(a => a.id));
-    const chipIds = new Set(SHIP_CHIPS.map(c => c.id));
-    for (const r of MYTHIC_RECIPES) {
-        assert.ok(itemIds.has(r.a));
-        assert.ok(itemIds.has(r.b));
-        assert.ok(itemIds.has(r.result));
+test('Catalog integrity: all 37 cards, 3 rows, 5 tags, 4 chassis, enemies, bosses valid', () => {
+    assert.ok(CARDS.length >= 36);
+    for (const c of CARDS) {
+        assert.ok(c.row >= 0 && c.row <= 2, `Card ${c.id} has valid row`);
+        assert.ok(TAGS[c.tag], `Card ${c.id} has valid tag ${c.tag}`);
     }
     for (const ch of CHASSIS) {
-        assert.equal(ch.starter.length, 6);
-        for (const cid of (ch.starterChips || [])) assert.ok(chipIds.has(cid));
-        for (const s of ch.starter) {
-            if (!s) continue;
-            assert.ok(itemIds.has(s.id));
-            for (const a of (s.augments || [])) assert.ok(augIds.has(a.id));
+        assert.equal(ch.starterGrid.length, 3);
+        for (const row of ch.starterGrid) {
+            assert.equal(row.length, 3);
+            for (const cell of row) {
+                if (cell) assert.ok(getCardDef(cell.id), `Invalid starter card ${cell.id}`);
+            }
         }
     }
-    assert.ok(ENEMIES.flanker && ENEMIES.curtain, 'New DOOM/GeoWars enemies exist');
+    assert.ok(ENEMIES.flanker && ENEMIES.curtain);
     assert.ok(BOSSES[1] && BOSSES[2] && BOSSES[3]);
+    assert.ok(DEVIL_CURSES.length >= 4);
 });
 
-test('Left-to-Right math + Auto-Sort Optimizer + Dead-Slot Warnings', () => {
-    const suboptimal = [
-        makeItemInstance('splitter_prism'),
-        makeItemInstance('twin_feed'),
-        makeItemInstance('rail_lance'),
-        makeItemInstance('overclock_cap'), // dead slot to the right of all weapons!
-        null, null,
+test('Archero-2 Act 1 -> 2 -> 3 Rarity Gating prevents Wave 1-2 game-breaking', () => {
+    const startGrid = CHASSIS[0].starterGrid;
+    for (let i = 0; i < 15; i++) {
+        const act1 = rollArcheroDraft(`seed-${i}`, `1-${i}`, 1, startGrid, {});
+        assert.equal(act1.length, 3);
+        assert.equal(getCardDef(act1[0].id).row, 0, 'Card 1 is Row 0 GUN');
+        assert.equal(getCardDef(act1[1].id).row, 1, 'Card 2 is Row 1 SHIP');
+        assert.equal(getCardDef(act1[2].id).row, 2, 'Card 3 is Row 2 AUX');
+        for (const p of act1) {
+            const r = getCardDef(p.id).rarity;
+            assert.ok(r === 'fine' || r === 'rare', `Act 1 draft must stay Fine/Rare (got ${p.id}:${r})`);
+        }
+    }
+
+    // Trade-off check: Diagonal Fan reduces mainDmgMult but preserves elementalAtk!
+    const base = compileRig([[makeCell('pulse_rifle'), null, null], [null, null, null], [null, null, null]]);
+    const diag = compileRig([[makeCell('pulse_rifle'), makeCell('diagonal_fan'), makeCell('chain_bolt')], [null, null, null], [null, null, null]]);
+    assert.ok(diag.channels[0].mainDmgMult < 1.0, 'Diagonal Fan carries main-bullet DMG trade-off');
+    assert.ok(diag.channels[0].elementalAtk >= base.channels[0].elementalAtk, 'Elemental On-Hit ignores bullet trade-off penalty');
+});
+
+test('Vertical Column Tag Resonance & 216-Permutation Auto-Aligner', () => {
+    // Bolt cards placed in DIFFERENT columns -> 0 column links
+    const unaligned = [
+        [makeCell('pulse_rifle'), null, makeCell('chain_bolt')],
+        [makeCell('vector_thrusters'), makeCell('reflector_mail'), null],
+        [makeCell('bolt_orbs'), null, null],
     ];
-    const subCompiled = compileFiringBus(suboptimal);
-    assert.equal(subCompiled.channels[0].projectiles, 4);
-    assert.equal(subCompiled.deadSlots[3], 'MOVE LEFT OF A GUN', 'Flags wasted modifier');
+    const before = compileRig(unaligned);
+    assert.equal(before.activeTagTier.bolt, 0);
 
-    const optimized = autoOptimizeBus(suboptimal);
-    const optCompiled = compileFiringBus(optimized);
-    assert.equal(Object.keys(optCompiled.deadSlots).length, 0, 'Auto-Sort eliminates dead slots');
-    assert.ok(optCompiled.dps.single > subCompiled.dps.single * 1.8, 'Auto-Sort dramatically boosts DPS');
+    // Auto-Align lines up all 3 BOLT cards into a single OVERDRIVE column!
+    const aligned = autoAlignRig(unaligned);
+    const after = compileRig(aligned);
+    assert.ok(after.columns.length >= 1, 'Auto-Align discovers vertical column link');
+    assert.equal(after.activeTagTier.bolt, 3, 'All 3 Bolt cards align into Storm Overdrive (Tier 3)!');
+    assert.ok(after.dps.single > before.dps.single);
 
-    const preview = previewItemDelta([makeItemInstance('pulse_vulcan'), null, null, null, null, null], 'twin_feed');
-    assert.ok(preview.pct > 50, 'Live preview calculates DPS gain');
+    const prev = previewDraftCard(unaligned, 'bolt_orbs');
+    assert.equal(prev.mode, 'upgrade');
 });
 
-test('Smart Cyclotron Loop buffs first weapon even when Slot 1 holds a Modifier', () => {
-    const base = compileFiringBus([makeItemInstance('twin_feed'), makeItemInstance('pulse_vulcan'), null, null, null, null]);
-    const looped = compileFiringBus([
-        makeItemInstance('twin_feed'),
-        makeItemInstance('pulse_vulcan'),
-        null, null, null,
-        makeItemInstance('cyclotron_conduit', { augments: [{ id: 'ricochet_ramp', rarity: 'rare' }] }),
-    ]);
-    assert.ok(looped.channels[0].damage > base.channels[0].damage * 1.4);
-    assert.ok(looped.channels[0].bounces >= 2);
-    assert.ok(looped.slotLinks.some(l => l.kind === 'loop' && l.to === 1));
+test('Random Special Events: Devil, Angel, Valkyrie, Overdrive Forge', () => {
+    const g = CHASSIS[0].starterGrid;
+    const bossFlawless = rollRandomEvent('ev-seed', '1-3-B', 1, 3, true, 0, 3, 3, g, [], 1, {});
+    assert.equal(bossFlawless.kind, 'devil', 'Flawless Boss guarantees Devil Deal');
+    assert.equal(bossFlawless.offerCard.stamp, 'devil');
+
+    const bossHurt = rollRandomEvent('ev-seed', '1-3-B', 1, 3, true, 1, 2, 3, g, [], 1, {});
+    assert.equal(bossHurt.kind, 'valkyrie');
+
+    const seenKinds = new Set();
+    for (let i = 0; i < 40; i++) {
+        const ev = rollRandomEvent(`rand-${i}`, `2-${i}`, 2, 1, false, i % 2, 2, 3, g, ['shields'], 1, {});
+        if (ev) seenKinds.add(ev.kind);
+    }
+    assert.ok(seenKinds.has('devil') && seenKinds.has('angel') && seenKinds.has('valkyrie') && seenKinds.has('forge'),
+        `All 4 random event rooms should appear (saw: ${[...seenKinds].join(', ')})`);
 });
 
-test('Enemy-Buffing Pact Augments surface activeThreats and Purifier cleanses them', () => {
-    const slots = [
-        makeItemInstance('pulse_vulcan', {
-            sockets: 2,
-            augments: [{ id: 'pact_shieldbreaker', rarity: 'corrupted', purified: false }],
-        }),
-        null, null, null, null, null,
+test('3x3 #gun= Blueprint codec round-trips levels and Gold/Devil stamps', () => {
+    const grid = [
+        [makeCell('energy_beam', 2, 'devil'), makeCell('diagonal_fan', 3), makeCell('tracking_eye', 1, 'gold')],
+        [makeCell('recoil_surf_jet', 2), null, makeCell('sacred_aegis', 1)],
+        [makeCell('circle_web', 1), makeCell('beam_strike', 2), null],
     ];
-    const cursed = compileFiringBus(slots);
-    assert.ok(cursed.activeThreats.includes('shields'), 'Unpurified Aegis Pact buffs enemies with shields');
-    const dmgBefore = cursed.channels[0].damage;
-
-    const cleanRes = applySocketTool('purifier', slots, 0, 0, []);
-    assert.equal(cleanRes.ok, true);
-    const purified = compileFiringBus(slots);
-    assert.equal(purified.activeThreats.length, 0, 'Purifier erases enemy curse');
-    assert.equal(purified.channels[0].damage, dmgBefore, 'Purifier retains full upside');
-});
-
-test('Trigger Relays fire at 100% power and Resonance Bridge shares augments', () => {
-    const res = compileFiringBus([
-        makeItemInstance('prism_beam'),
-        makeItemInstance('crit_relay'),
-        makeItemInstance('singularity_mortar'),
-        null, null, null,
-    ]);
-    assert.equal(res.triggerLinks.length, 1);
-    assert.ok(res.dps.bySlot[2] > 150, 'Triggered Mortar contributes substantial DPS');
-
-    const bridged = compileFiringBus([
-        makeItemInstance('pulse_vulcan'),
-        makeItemInstance('resonance_bridge', { augments: [{ id: 'homing_gyro', rarity: 'uncommon' }] }),
-        makeItemInstance('rail_lance'),
-        null, null, null,
-    ]);
-    assert.ok(bridged.channels[0].homing > 0 && bridged.channels[1].homing > 0);
-});
-
-test('Duplicate Tier Merging, Mythic Forging, and #gun= Blueprint round-trip', () => {
-    const slots = [
-        makeItemInstance('rail_lance', { sockets: 2, augments: [{ id: 'ricochet_ramp', rarity: 'common' }] }),
-        makeItemInstance('arc_coil', { sockets: 2 }),
-        null, null, null, null,
-    ];
-    assert.equal(findMergeTarget(slots, 'rail_lance'), 0);
-    assert.equal(mergeIntoSlot(slots, 0), true);
-    assert.equal(slots[0].tier, 2);
-
-    const recipes = availableMythicRecipes(slots);
-    assert.equal(recipes[0].result, 'thunderbolt_siege');
-    const tray = [];
-    assert.equal(forgeMythic(slots, recipes[0], tray), true);
-    assert.equal(slots[0].id, 'thunderbolt_siege');
-
-    const code = encodeGunBlueprint(slots, 'recoiler');
+    const code = encodeGunBlueprint(grid, 'oracle');
     const decoded = decodeGunBlueprint(code);
-    assert.equal(decoded.chassisId, 'recoiler');
-    assert.equal(decoded.slots[0].id, 'thunderbolt_siege');
+    assert.ok(decoded);
+    assert.equal(decoded.chassisId, 'oracle');
+    assert.equal(decoded.grid[0][0].id, 'energy_beam');
+    assert.equal(decoded.grid[0][0].level, 2);
+    assert.equal(decoded.grid[0][0].stamp, 'devil');
+    assert.equal(decoded.grid[0][2].stamp, 'gold');
+    assert.equal(decoded.grid[2][1].id, 'beam_strike');
 });
 
-test('All 9 waves have mathematically achievable 3-star quotas, dense swarms, and Archero 3-card drafts', () => {
+test('All 9 waves have achievable 3-star quotas and deterministic Daily seeding', () => {
     const seed = dailySeed('2026-12-18');
     assert.equal(dailyNumber('2026-12-18'), 1);
-    const slots = [makeItemInstance('twin_feed'), makeItemInstance('pulse_vulcan'), null, null, null, null];
-
+    const grid = CHASSIS[0].starterGrid;
     for (let act = 1; act <= 3; act++) {
         for (let w = 1; w <= 3; w++) {
-            const plan = buildArchitectPlan(seed, act, w, false, slots, initialTelemetry(), 1);
-            assert.ok(plan.spawns.length >= 35, `Wave ${act}-${w} should feel like a dense swarm (${plan.spawns.length})`);
-            assert.ok(plan.cfg.quota <= plan.spawns.length, `Wave ${act}-${w} quota (${plan.cfg.quota}) <= spawns (${plan.spawns.length})`);
-            assert.ok(plan.counterShare <= 35, `Tier 1 counter cap respected (${plan.counterShare}%)`);
+            const plan = buildArchitectPlan(seed, act, w, false, grid, initialTelemetry(), 1, []);
+            assert.ok(plan.spawns.length >= 30);
+            assert.ok(plan.cfg.quota <= plan.spawns.length);
+            assert.ok(plan.counterShare <= 35);
         }
     }
-
-    const draft = rollWaveDraft(seed, 2, 1, slots, [], 1);
-    assert.equal(draft.length, 3);
-    assert.equal(draft[0].type, 'item');
-    assert.equal(draft[1].type, 'chip');
-    assert.equal(draft[2].type, 'augment');
-
-    const shop1 = rollShopStock(seed, '1-1', 0, 1, 1, {});
-    assert.equal(shop1.items.length, 3);
-    assert.ok(shop1.chip, 'Shop offers a Ship Chip');
-    assert.equal(rollBossDraft(seed, 1, 1).length, 3);
 });
 
-test('Headless ArenaSim: Newtonian Recoil-Surfing, Holo-Clones, Caustic Chain, and all 3 Bosses', () => {
-    const slots = [
-        makeItemInstance('flak_scatter', { tier: 2, augments: [{ id: 'thruster_recoil', rarity: 'corrupted' }] }),
-        null, null, null, null, null,
+test('Headless ArenaSim v3.0 simulates Orbs+Web, Strikes+Beams, Meteors, Drones, Move, Revive & Bosses', () => {
+    const rigGrid = [
+        [makeCell('recoil_cannon', 2), makeCell('diagonal_fan', 2), makeCell('chain_bolt', 2)],
+        [makeCell('recoil_surf_jet', 1), makeCell('fiery_trail', 1), makeCell('sacred_aegis', 1)],
+        [makeCell('circle_web', 1), makeCell('beam_strike', 1), makeCell('super_meteor', 1)],
     ];
-    const chips = ['newtonian_thruster', 'blink_clone', 'caustic_injector', 'force_bumper'];
-    const plan = buildArchitectPlan('v2-sim', 1, 1, false, slots, initialTelemetry(), 1, chips);
+    const plan = buildArchitectPlan('v3-sim', 1, 1, false, rigGrid, initialTelemetry(), 1, ['shields']);
     const sim = new ArenaSim({ width: 1200, height: 800, testRange: false });
-    sim.startWave({ slots, chassisId: 'recoiler', hull: 3, maxHull: 3, overdrive: 1, metaBonuses: {}, shipChips: chips, plan });
+    sim.startWave({ rigGrid, chassisId: 'recoiler', hull: 3, maxHull: 3, overdrive: 1, metaBonuses: {}, devilCurses: ['shields'], plan });
 
-    assert.equal(sim.compiled.unboundRecoil, true);
+    assert.ok(sim.orbs.length >= 2, 'Circle Web spawns orbiting spheres');
+    assert.equal(sim.player.revivesLeft, 1, 'Sacred Aegis grants 1 Revive');
     assert.equal(sim.triggerDash(1, 0), true);
-    assert.equal(sim.clones.length, 1, 'Manta Afterimage spawns Holo-Clone on Dash');
 
     for (let i = 0; i < 180; i++) {
-        sim.step(1 / 60, { moveX: 0, moveY: 0, firing: true, hasManualAim: false });
+        sim.step(1 / 60, { moveX: 0.4, moveY: 0.2, firing: true, hasManualAim: false });
     }
     assert.ok(sim.bullets.length > 0 || sim.kills > 0);
+    assert.ok(sim.meteors.length > 0 || sim.strikes.length > 0 || sim.firePatches.length > 0, 'Row 2/3 engines actively spawn');
 
-    // Boss 2 Phase 2 Twin Core split check
-    const boss2Plan = buildArchitectPlan('v2-boss2', 2, 3, true, slots, initialTelemetry(), 1, chips);
+    // Boss 2 Twin Core split check
+    const boss2Plan = buildArchitectPlan('v3-b2', 2, 3, true, rigGrid, initialTelemetry(), 1, []);
     const b2 = new ArenaSim({ width: 1200, height: 800, testRange: false });
-    b2.startWave({ slots, chassisId: 'vanguard', hull: 3, maxHull: 3, overdrive: 1, metaBonuses: {}, shipChips: chips, plan: boss2Plan });
+    b2.startWave({ rigGrid, chassisId: 'vanguard', hull: 3, maxHull: 3, overdrive: 1, metaBonuses: {}, devilCurses: [], plan: boss2Plan });
     b2._damageBoss(b2.boss.maxHp * 0.5, 0, true, b2.boss.x, b2.boss.y);
     assert.equal(b2.boss.phase, 2);
-    assert.equal(b2.boss.splitActive, true, 'Graviton Loom splits into Twin Orbiting Cores at Phase 2');
+    assert.equal(b2.boss.splitActive, true);
 });

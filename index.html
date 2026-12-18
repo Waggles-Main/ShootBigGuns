@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#060a10">
-    <title>SHOOT BIG GUNS — Modular Neon Arena Roguelite</title>
+    <title>SHOOT BIG GUNS — 3×3 Modular Neon Roguelite</title>
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="manifest" href="manifest.json">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=2.0.0">
+    <link rel="stylesheet" href="styles.css?v=3.0.0">
 </head>
 <body>
     <!-- LIVE FULLSCREEN ARENA CANVAS -->
@@ -20,20 +20,20 @@
     <div id="toast-container" aria-live="polite"></div>
 
     <!-- =================================================================== -->
-    <!-- 1. TITLE SCREEN OVERLAY                                             -->
+    <!-- 1. TITLE SCREEN                                                     -->
     <!-- =================================================================== -->
     <section id="screen-title" class="screen overlay-screen active" aria-label="Main Menu">
         <div class="title-shell">
             <header class="title-hero">
-                <div class="eyebrow">MODULAR 6-SLOT NEON ROGUELITE · &lt;15 MIN RUN</div>
+                <div class="eyebrow">3×3 TACTICAL RIG · ARCHERO-2 DRAFT · GEOMETRY WARS ARENA</div>
                 <h1 class="game-logo">SHOOT <span class="accent-cyan">BIG</span> <span class="accent-gold">GUNS</span></h1>
-                <p class="tagline">Wire guns &amp; modifiers left-to-right, draft wild Ship Chips &amp; Pacts, test-fire live, and shatter the Architect.</p>
+                <p class="tagline">Draft Gun, Ship &amp; Swarm cards into your 3×3 Rig. Align matching tags vertically to evolve synergies. Make Devil deals. Break the game by Act 3.</p>
             </header>
 
             <div class="title-actions">
                 <button id="btn-continue" class="btn btn-mint btn-lg hidden">
                     <span>▶ CONTINUE RUN</span>
-                    <span id="continue-meta" class="btn-sub">Act 1-2 · $42</span>
+                    <span id="continue-meta" class="btn-sub">Act 1-2</span>
                 </button>
                 <div class="action-row">
                     <button id="btn-daily" class="btn btn-gold btn-lg">
@@ -42,7 +42,7 @@
                     </button>
                     <button id="btn-free" class="btn btn-cyan btn-lg">
                         <span>⚡ FREE PLAY</span>
-                        <span class="btn-sub">Fresh Seed · Instant Chaos</span>
+                        <span class="btn-sub">Fresh Seed · &lt;15 Min Run</span>
                     </button>
                 </div>
             </div>
@@ -62,12 +62,12 @@
                         <span id="asc-badge" class="badge badge-cyan">TIER 1 · CADET</span>
                     </div>
                     <div id="asc-pills" class="asc-pills"></div>
-                    <p id="asc-desc" class="muted-sm">Standard run. Pact items appear in Act 2+.</p>
+                    <p id="asc-desc" class="muted-sm">Standard Archero-2 curve. Full Hull heal after Bosses.</p>
                 </div>
             </div>
 
             <footer class="title-footer">
-                <button id="btn-foundry" class="btn btn-ghost">⚙ FOUNDRY TREE <span id="foundry-spent" class="pill-mini">0/25</span></button>
+                <button id="btn-foundry" class="btn btn-ghost">⚙ FOUNDRY TREE <span id="foundry-spent" class="pill-mini">0/20</span></button>
                 <button id="btn-howto" class="btn btn-ghost">? HOW TO PLAY</button>
                 <button id="btn-settings-title" class="btn btn-ghost">☰ SETTINGS</button>
             </footer>
@@ -75,31 +75,30 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- 2. LIVE COMBAT HUD OVERLAY                                          -->
+    <!-- 2. LIVE COMBAT HUD                                                  -->
     <!-- =================================================================== -->
     <section id="screen-combat" class="screen hud-screen" aria-label="Combat HUD">
         <div class="hud-top">
             <div class="hud-group hud-left">
                 <div class="hud-chip wave-chip">
                     <span id="hud-wave">ACT 1-1</span>
-                    <span id="hud-bounty-tag" class="bounty-pip hidden">BOUNTY</span>
+                    <span id="hud-curse-pip" class="curse-pip hidden">😈 CURSE</span>
                 </div>
                 <div class="hud-chip hull-chip" aria-label="Hull and Shield">
                     <span id="hud-hull">♥♥♥</span>
                     <span id="hud-shield" class="shield-pip ready" title="Kinetic Shield">◈</span>
                 </div>
-                <div class="hud-chip scrap-chip" id="hud-scrap">$12</div>
             </div>
 
             <div class="hud-center">
                 <div id="hud-timer-wrap" class="timer-block">
-                    <div id="hud-timer" class="mono-xl">32.0</div>
+                    <div id="hud-timer" class="mono-xl">30.0</div>
                     <div id="hud-quota" class="quota-sub">KILLS 0 / 32</div>
                 </div>
                 <div id="hud-boss-bar" class="boss-bar hidden">
                     <div class="boss-bar-head">
                         <span id="hud-boss-name">THE PRISM WARDEN</span>
-                        <span id="hud-boss-hp" class="mono">9500 / 9500</span>
+                        <span id="hud-boss-hp" class="mono">4200 / 4200</span>
                     </div>
                     <div class="progress-track">
                         <div id="hud-boss-fill" class="progress-fill boss-fill"></div>
@@ -156,142 +155,97 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- 3. SIMPLIFIED GUNSMITH WORKBENCH (Visual Wired Pipeline!)           -->
+    <!-- 3. BETWEEN-WAVE 3×3 TACTICAL RIG & ARCHERO-2 DRAFT SCREEN           -->
     <!-- =================================================================== -->
-    <section id="screen-shop" class="screen shop-screen" aria-label="Gunsmith Workbench">
+    <section id="screen-rig" class="screen shop-screen" aria-label="3x3 Tactical Rig">
         <div class="shop-shell">
             <!-- STICKY HEADER -->
             <header class="shop-header">
                 <div class="shop-title-wrap">
-                    <span id="shop-stage-badge" class="badge badge-cyan">SHOP 1-1</span>
-                    <span id="shop-scrap" class="money-pill">$28</span>
-                    <span id="shop-interest" class="interest-pill" title="10% saved Scrap interest next wave">+$2 INT</span>
-                    <span id="shop-hull" class="hull-pill">♥♥♥</span>
+                    <span id="rig-stage-badge" class="badge badge-cyan">WAVE 1-1 CLEAR</span>
+                    <span id="rig-stars" class="accent-gold mono">★★★</span>
+                    <span id="rig-hull" class="hull-pill">♥♥♥</span>
+                    <span id="rig-bombs" class="badge badge-gold">✦ ×1</span>
                 </div>
                 <div class="shop-header-actions">
-                    <button id="btn-shop-menu" class="icon-btn" title="Save &amp; Return to Title">⌂</button>
+                    <button id="btn-rig-menu" class="icon-btn" title="Save &amp; Return to Title">⌂</button>
                     <button id="btn-deploy" class="btn btn-mint btn-deploy">DEPLOY 1-2 →</button>
                 </div>
             </header>
 
-            <!-- LIVE FIRING RANGE -->
+            <!-- LIVE FIRING RANGE (Fires your real 3×3 Rig!) -->
             <div class="range-card">
-                <canvas id="range-canvas" aria-label="Live Weapon Firing Range"></canvas>
+                <canvas id="range-canvas" aria-label="Live Rig Firing Range"></canvas>
                 <div class="range-hud-top">
-                    <span id="range-caliber" class="caliber-pill">MK-I VECTOR CARBINES</span>
+                    <span id="range-caliber" class="caliber-pill">MK-I SCOUT CHASSIS</span>
                     <span id="range-delta" class="delta-pill hidden">+0%</span>
                 </div>
                 <div class="range-hud-bottom">
-                    <div class="range-stat"><span class="lbl">SINGLE DPS</span><strong id="range-single" class="mono">0</strong></div>
+                    <div class="range-stat"><span class="lbl">EST. DPS</span><strong id="range-single" class="mono">0</strong></div>
                     <div class="range-stat"><span class="lbl">SWARM DPS</span><strong id="range-swarm" class="mono">0</strong></div>
                     <div class="range-stat"><span class="lbl">LIVE HIT</span><strong id="range-live" class="mono">0</strong></div>
                     <div class="range-stat"><span class="lbl">PROJ/S</span><strong id="range-proj" class="mono">0</strong></div>
                 </div>
             </div>
 
-            <!-- ACTIVE SHIP CHIPS & PACT THREATS STRIP -->
-            <div id="chip-strip" class="chip-strip hidden"></div>
-
-            <!-- MYTHIC FORGE BANNER (Act 2+ / when recipe owned) -->
-            <div id="mythic-banner" class="mythic-banner hidden"></div>
-
-            <!-- 6-SLOT WIRED FIRING BUS -->
-            <div class="bus-section">
+            <!-- ARCHERO-2 3-CARD DRAFT PANEL (Shown until player picks 1 card!) -->
+            <div id="draft-panel" class="draft-panel">
                 <div class="section-head">
-                    <h3>GUN PIPELINE <span class="hint-inline">Flows Left → Right · Drag or tap to edit</span></h3>
-                    <div class="bus-head-actions">
-                        <span id="bus-mode-hint" class="badge badge-gold hidden">TAP A SLOT TO SOCKET</span>
-                        <button id="btn-auto-sort" class="btn btn-gold btn-sm" title="Auto-arrange slots for max DPS">✨ AUTO-SORT</button>
-                    </div>
+                    <h3 id="draft-heading">CHOOSE 1 UPGRADE <span class="hint-inline">🔵 Gun · 🟢 Ship · 🟣 Aux · Act-gated rarities</span></h3>
+                    <span id="draft-act-tier" class="badge badge-cyan">ACT 1: FINE / RARE</span>
                 </div>
-                <div id="bus-grid" class="bus-grid"></div>
-                <div id="bus-wiring" class="bus-wiring"></div>
+                <div id="draft-cards" class="archero-grid"></div>
             </div>
 
-            <!-- COMPACT AUGMENT TRAY (Only shown when you actually have loose augments!) -->
-            <div id="tray-section" class="tray-section hidden">
+            <!-- PENDING REPLACE BANNER (If picking a new card for a full row) -->
+            <div id="replace-banner" class="replace-banner hidden"></div>
+
+            <!-- THE 3×3 TACTICAL RIG GRID -->
+            <div class="rig-section">
                 <div class="section-head">
-                    <h3>READY TO SOCKET <span class="hint-inline">Tap an Augment, then tap any glowing Gun/Mod slot</span></h3>
-                    <span id="tray-count" class="muted-xs">0 held</span>
-                </div>
-                <div id="augment-tray" class="augment-tray"></div>
-            </div>
-
-            <!-- SELECTED SLOT INSPECTOR -->
-            <div id="slot-inspector" class="inspector-card">
-                <div class="inspector-empty">Tap any slot on your Gun Pipeline to shift, inspect augments, or sell.</div>
-            </div>
-
-            <!-- CLEAN 3-ROLE SHOP + ARCHITECT FORECAST -->
-            <div class="shop-lower">
-                <div class="stock-panel">
-                    <div class="section-head">
-                        <h3>ARMORY <span class="hint-inline">🔵 Gun · 🟣 Mod · 🟢 Ship Chip · 🟡 Augment</span></h3>
-                        <button id="btn-reroll" class="btn btn-gold btn-sm">↻ REROLL ($5)</button>
-                    </div>
-                    <div id="shop-items" class="stock-grid three-col"></div>
-                    <div class="sub-stock-row">
-                        <div class="sub-stock-col">
-                            <div class="sub-label">AUGMENTS &amp; PACTS</div>
-                            <div id="shop-augments" class="aug-stock-grid"></div>
-                        </div>
-                        <div class="sub-stock-col tool-col">
-                            <div class="sub-label">SHIP CHIP &amp; UTILITY</div>
-                            <div id="shop-extras" class="extras-stack"></div>
-                        </div>
-                    </div>
+                    <h3>3×3 TACTICAL RIG <span class="hint-inline">Tap 2 cells in a row (or drag) to swap &amp; align Vertical Tag Columns!</span></h3>
+                    <button id="btn-auto-align" class="btn btn-gold btn-sm" title="Auto-align all 216 column layouts for maximum synergies">✨ AUTO-ALIGN</button>
                 </div>
 
-                <!-- ARCHITECT FORECAST & BOUNTY CONTRACT -->
-                <aside class="forecast-panel">
-                    <div class="section-head">
-                        <h3>NEXT WAVE INTEL</h3>
-                        <span id="forecast-share" class="badge badge-danger">22% COUNTER</span>
-                    </div>
-                    <div id="forecast-detected" class="forecast-detected">ANALYZING BUILD...</div>
-                    <div id="forecast-counter" class="forecast-counter">WEAVERS + PINCER FLANKERS</div>
-                    <div id="forecast-threats" class="threat-list hidden"></div>
-                    <div id="forecast-mercy" class="mercy-pill hidden">MERCY BREATHER ACTIVE (-40% PRESSURE)</div>
-                    <div id="bounty-card" class="bounty-card"></div>
-                </aside>
+                <!-- Column Role Header -->
+                <div class="col-headers">
+                    <div class="row-spacer"></div>
+                    <div class="col-hdr">COL 1 · BREECH <span>+15% Rate</span></div>
+                    <div class="col-hdr">COL 2 · CORE <span>+15% Crit/Sync</span></div>
+                    <div class="col-hdr">COL 3 · MUZZLE <span>+20% Power/AoE</span></div>
+                </div>
+
+                <div id="rig-grid" class="rig-grid"></div>
+
+                <!-- Active Vertical Column Resonances & Devil Curses -->
+                <div id="rig-synergies" class="synergy-strip"></div>
+            </div>
+
+            <!-- COMPACT NEXT WAVE INTEL -->
+            <div class="intel-bar">
+                <div class="intel-main">
+                    <span id="intel-detected" class="forecast-detected">ARCHITECT SCAN</span>
+                    <span id="intel-counter" class="intel-counter">INCOMING: WEAVERS + FLANKERS</span>
+                </div>
+                <div id="intel-badges" class="intel-badges"></div>
             </div>
         </div>
     </section>
 
     <!-- =================================================================== -->
-    <!-- 4. POST-WAVE ARCHERO-STYLE 3-CARD DRAFT + RECEIPT MODAL             -->
+    <!-- 4. RANDOM SPECIAL EVENT MODAL (Devil / Angel / Valkyrie / Forge)    -->
     <!-- =================================================================== -->
-    <div id="modal-wave-clear" class="modal-backdrop hidden">
-        <div class="modal-card wide">
-            <div class="wc-top-bar">
-                <div>
-                    <div id="wc-eyebrow" class="eyebrow">ACT 1-1 CLEARED</div>
-                    <h2 id="wc-title">CHOOSE 1 FREE UPGRADE</h2>
-                </div>
-                <div id="wc-stars" class="star-row compact">★★★</div>
-            </div>
-            <div id="wc-payout-strip" class="payout-strip"></div>
-            <div id="wc-draft-cards" class="archero-grid"></div>
-            <div class="wc-footer">
-                <button id="btn-wc-skip" class="btn btn-ghost full-w">SKIP DRAFT (+$12 SCRAP) → ENTER SHOP</button>
-            </div>
+    <div id="modal-event" class="modal-backdrop hidden">
+        <div id="event-card" class="modal-card wide event-card">
+            <div id="ev-eyebrow" class="eyebrow">SPECIAL ENCOUNTER</div>
+            <h2 id="ev-title">THE DEVIL APPEARS</h2>
+            <p id="ev-sub" class="muted-sm"></p>
+            <div id="ev-body" class="event-body"></div>
         </div>
     </div>
 
     <!-- =================================================================== -->
-    <!-- 5. BOSS DRAFT MODAL (Pick 1 of 3 Free Rare/Legendary/Pact Augments) -->
-    <!-- =================================================================== -->
-    <div id="modal-boss-draft" class="modal-backdrop hidden">
-        <div class="modal-card wide">
-            <div class="eyebrow accent-gold">ACT BOSS DESTROYED</div>
-            <h2 id="boss-draft-title">CHOOSE A BOSS AUGMENT</h2>
-            <p class="muted-sm">Free high-tier Augment armed for instant 1-tap socketing. Hull repaired!</p>
-            <div id="boss-draft-cards" class="draft-grid"></div>
-        </div>
-    </div>
-
-    <!-- =================================================================== -->
-    <!-- 6. RUN RECAP MODAL                                                  -->
+    <!-- 5. RUN RECAP MODAL                                                  -->
     <!-- =================================================================== -->
     <div id="modal-recap" class="modal-backdrop hidden">
         <div class="modal-card wide">
@@ -300,11 +254,11 @@
             <div id="recap-grid" class="recap-stars"></div>
             <div id="recap-stats" class="recap-stats"></div>
             <div class="recap-dps-wrap">
-                <div class="sub-label">PER-SLOT DAMAGE BREAKDOWN</div>
+                <div class="sub-label">DAMAGE BY RIG ROW (GUN · SHIP · AUX)</div>
                 <div id="recap-dps-bars" class="dps-bars"></div>
             </div>
             <div class="recap-actions">
-                <button id="btn-share-gun" class="btn btn-cyan">📋 COPY SHAREABLE #GUN= LINK</button>
+                <button id="btn-share-gun" class="btn btn-cyan">📋 COPY #GUN= 3×3 BLUEPRINT</button>
                 <button id="btn-endless" class="btn btn-gold hidden">🔥 OVERDRIVE ENDLESS (ACT 4+) →</button>
                 <button id="btn-recap-again" class="btn btn-mint">⚡ NEW RUN</button>
                 <button id="btn-recap-menu" class="btn btn-ghost">⌂ MENU</button>
@@ -313,11 +267,11 @@
     </div>
 
     <!-- =================================================================== -->
-    <!-- 7. SHARED #GUN= BLUEPRINT SHOWCASE MODAL                            -->
+    <!-- 6. SHARED #GUN= BLUEPRINT SHOWCASE MODAL                            -->
     <!-- =================================================================== -->
     <div id="modal-blueprint" class="modal-backdrop hidden">
         <div class="modal-card wide">
-            <div class="eyebrow accent-cyan">SHARED GUN BLUEPRINT</div>
+            <div class="eyebrow accent-cyan">SHARED 3×3 RIG BLUEPRINT</div>
             <h2 id="bp-title">LIVE TEST-FIRE SHOWCASE</h2>
             <div class="bp-canvas-wrap">
                 <canvas id="bp-canvas"></canvas>
@@ -326,16 +280,16 @@
                     <span id="bp-dps" class="badge badge-gold">0 DPS</span>
                 </div>
             </div>
-            <div id="bp-slots" class="bp-slots-mini"></div>
+            <div id="bp-slots" class="bp-grid-mini"></div>
             <div class="recap-actions">
-                <button id="btn-bp-play" class="btn btn-mint">⚡ PLAY A RUN WITH THIS GUN</button>
+                <button id="btn-bp-play" class="btn btn-mint">⚡ PLAY A RUN WITH THIS RIG</button>
                 <button id="btn-bp-close" class="btn btn-ghost">CLOSE TO MENU</button>
             </div>
         </div>
     </div>
 
     <!-- =================================================================== -->
-    <!-- 8. FOUNDRY META-TREE MODAL                                          -->
+    <!-- 7. FOUNDRY META-TREE MODAL                                          -->
     <!-- =================================================================== -->
     <div id="modal-foundry" class="modal-backdrop hidden">
         <div class="modal-card wide">
@@ -356,28 +310,28 @@
     </div>
 
     <!-- =================================================================== -->
-    <!-- 9. HOW TO PLAY & SETTINGS MODALS                                    -->
+    <!-- 8. HOW TO PLAY & SETTINGS MODALS                                    -->
     <!-- =================================================================== -->
     <div id="modal-howto" class="modal-backdrop hidden">
         <div class="modal-card wide">
             <div class="eyebrow accent-cyan">FIELD MANUAL</div>
-            <h2>HOW TO ENGINEER A BROKEN RIG</h2>
+            <h2>HOW THE 3×3 TACTICAL RIG WORKS</h2>
             <div class="howto-grid">
                 <div class="howto-box">
-                    <h4>1. GUN PIPELINE (LEFT → RIGHT)</h4>
-                    <p>Put <strong>Mods</strong> (🟣) to the <em>left</em> of <strong>Guns</strong> (🔵): <code>Twin Feed (+2) → Splitter (×2) → Rail</code> fires 6 beams! Tap <strong>✨ AUTO-SORT</strong> anytime to see optimal wiring.</p>
+                    <h4>1. THREE ROWS, ONE RIG</h4>
+                    <p><strong>🔵 Row 1 (GUN):</strong> Barrel, Flight &amp; On-Hit.<br><strong>🟢 Row 2 (SHIP):</strong> Movement, Recoil-Surf, Dash &amp; Body.<br><strong>🟣 Row 3 (AUX):</strong> Orbs, Strikes, Meteors, Drones &amp; Fields.</p>
                 </div>
                 <div class="howto-box">
-                    <h4>2. SHIP CHIPS &amp; RECOIL-SURFING</h4>
-                    <p>Draft Dota-inspired <strong>Ship Chips</strong> (🟢) for Tank/Regen, Speed/Evade, Holo-Clones, Caustic Chain Explosions, Wall-Slam Knockback, or <strong>Newtonian Recoil-Surfing</strong>!</p>
+                    <h4>2. VERTICAL COLUMN LINKS (↑↓)</h4>
+                    <p>Line up <strong>2 matching Tags</strong> (⚡🔥❄🚀🌀) in the same Column to evolve (<strong>Super Bolt</strong>, <strong>Super Kinetic Surf</strong>, <strong>Magic Bridge</strong>). Match all <strong>3</strong> for an <strong>Overdrive Column</strong>! Tap <strong>✨ AUTO-ALIGN</strong> anytime.</p>
                 </div>
                 <div class="howto-box">
-                    <h4>3. PACT AUGMENTS (RISK = POWER)</h4>
-                    <p>Crimson <strong>Pact Augments</strong> give massive power — but buff enemies (Shields, Death-Rings, Blink Elites). Use a <strong>Purifier</strong> tool later to erase the curse!</p>
+                    <h4>3. ACT 1 → 2 → 3 POWER CURVE</h4>
+                    <p><strong>Act 1:</strong> Fine/Rare cards with real trade-offs.<br><strong>Act 2:</strong> Epic bridges unlock.<br><strong>Act 3:</strong> Legendary game-breakers (<em>Circle Web</em>, <em>Beam Strike</em>, <em>Super Meteor</em>, <em>Energy Beam</em>)!</p>
                 </div>
                 <div class="howto-box">
-                    <h4>4. DOOM/GEOWARS EMERGENT ARENA</h4>
-                    <p>Dash through <strong>Curtain Gates</strong>, overload <strong>Pylon Fences</strong> with Arc/Rail lightning, slam enemies into walls, and shoot <strong>Arena Prisms</strong> to refract shots 360°!</p>
+                    <h4>4. RANDOM SPECIAL EVENTS</h4>
+                    <p>Watch for <strong>😈 Devil Deals</strong> (early Epic/Legendary for -1 Max Hull or an Enemy Curse), <strong>😇 Angels</strong> (Heal / Cleanse / Upgrade), <strong>⚔ Valkyries</strong>, and <strong>🔧 Overdrive Forges</strong>!</p>
                 </div>
             </div>
             <button id="btn-howto-close" class="btn btn-cyan full-w">GOT IT — LET'S SHOOT</button>
@@ -407,6 +361,6 @@
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=2.0.0"></script>
+    <script type="module" src="src/main.js?v=3.0.0"></script>
 </body>
 </html>

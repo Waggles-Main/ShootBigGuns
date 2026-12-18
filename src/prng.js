@@ -1,4 +1,4 @@
-// Deterministic seeded PRNG, Daily helpers, and Shareable #gun= Blueprint codec.
+// Deterministic seeded PRNG, Daily helpers, and Shareable #gun= 3x3 Rig Blueprint codec.
 // Zero DOM dependencies.
 
 export function hashString(str) {
@@ -79,17 +79,16 @@ export function newFreeSeed() {
     return `sbg-${n.toString(36).padStart(6, '0')}`;
 }
 
-// Compact URL-safe Blueprint codec so players can share clickable "#gun=..." test-fire links.
-export function encodeGunBlueprint(slots, chassisId = 'vanguard') {
+// URL-safe 3x3 Rig Blueprint codec for shareable "#gun=..." test-fire links!
+export function encodeGunBlueprint(grid, chassisId = 'vanguard') {
     const compact = {
+        v: 3,
         c: chassisId,
-        s: slots.map(sl => sl ? {
-            i: sl.id,
-            t: sl.tier || 1,
-            k: sl.sockets || 1,
-            o: sl.overclocked ? 1 : 0,
-            a: (sl.augments || []).map(a => ({ i: a.id, r: a.rarity, p: a.purified ? 1 : 0 })),
-        } : null),
+        g: grid.map(row => row.map(cell => cell ? {
+            i: cell.id,
+            l: cell.level || 1,
+            s: cell.stamp || null, // 'gold' | 'devil' | null
+        } : null)),
     };
     const json = JSON.stringify(compact);
     if (typeof btoa === 'function') {
@@ -109,16 +108,13 @@ export function decodeGunBlueprint(code) {
             json = Buffer.from(code, 'base64url').toString('utf8');
         }
         const data = JSON.parse(json);
-        if (!data || !Array.isArray(data.s) || data.s.length !== 6) return null;
+        if (!data || !Array.isArray(data.g) || data.g.length !== 3) return null;
         return {
             chassisId: data.c || 'vanguard',
-            slots: data.s.map(sl => sl ? {
-                id: sl.i,
-                tier: sl.t || 1,
-                sockets: sl.k || 1,
-                overclocked: !!sl.o,
-                augments: Array.isArray(sl.a) ? sl.a.map(a => ({ id: a.i, rarity: a.r || 'common', purified: !!a.p })) : [],
-            } : null),
+            grid: data.g.map(row => Array.from({ length: 3 }, (_, c) => {
+                const cell = row?.[c];
+                return cell ? { id: cell.i, level: cell.l || 1, stamp: cell.s || null } : null;
+            })),
         };
     } catch {
         return null;
