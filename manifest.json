@@ -1,0 +1,16 @@
+{
+  "name": "SHOOT BIG GUNS",
+  "short_name": "Big Guns",
+  "description": "Modular 6-slot weapon-engineering neon arena roguelite. Snap weapons, modifiers, and augments together and melt geometric swarms in under 15 minutes.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#060a10",
+  "theme_color": "#57f2ff",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

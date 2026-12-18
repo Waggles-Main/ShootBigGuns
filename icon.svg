@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1322"/>
+      <stop offset="100%" stop-color="#05080f"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#57f2ff"/>
+      <stop offset="100%" stop-color="#52ffb8"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="url(#bg)"/>
+  <g stroke="#1b344d" stroke-width="2" opacity="0.6">
+    <path d="M24 0v128M64 0v128M104 0v128M0 24h128M0 64h128M0 104h128"/>
+  </g>
+  <rect x="8" y="8" width="112" height="112" rx="18" fill="none" stroke="url(#cyan)" stroke-width="3" opacity="0.65"/>
+  <!-- Big Gun Vector Ship -->
+  <g transform="translate(64 64) rotate(-32)">
+    <!-- Side twin barrels -->
+    <rect x="-4" y="-26" width="38" height="7" rx="3" fill="#ffd147" opacity="0.95"/>
+    <rect x="-4" y="19" width="38" height="7" rx="3" fill="#c06bff" opacity="0.95"/>
+    <!-- Central heavy rail -->
+    <rect x="2" y="-5" width="46" height="10" rx="4" fill="#ffffff"/>
+    <!-- Vector chassis -->
+    <polygon points="32,0 -20,-22 -10,0 -20,22" fill="#0b1826" stroke="url(#cyan)" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="-18" cy="0" r="6" fill="#ff9d3b"/>
+  </g>
+</svg>

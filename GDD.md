@@ -422,3 +422,18 @@ Before we start coding **Milestone 1**, here are the 4 key dials worth confirmin
 2. **Firing Mode:** Auto-fire by default (like *Brotato* / *Vampire Survivors* with manual aim override) vs. Hold-to-Fire (classic *Geometry Wars*)? *(Recommendation: **Auto-fire ON by default on mobile**, **Hold-to-Fire + Auto-fire toggle** on desktop!)*
 3. **Slot Count Unlocking:** Start Wave `1-1` with all **6 Chassis Slots unlocked** (empty slots waiting to be filled) vs. starting with 3 slots and unlocking Slots 4–6 via Act Bosses? *(Recommendation: **All 6 slots open from Wave 1-1** so players can start experimenting with Modifiers + Trigger Chains immediately in Shop `1-1`!)*
 4. **Art Direction:** Pure luminous **Geometry Wars Vector Neon** (crisp glowing geometric lines, blooms, dark obsidian grid) vs. **Tactile Neo-Arcade** (filled geometric hulls with subtle metallic bevels + neon outlines)? *(Recommendation: **Pure Vector Neon** with crisp dark-core silhouettes—maximum 60fps clarity, iconic feel, and zero visual mud when firing 100+ projectiles!)*
+
+---
+
+## 15. v0.2 Punch-Up Systems (Shipped in v1.0)
+
+The following high-dopamine upgrades were integrated into the playable v1.0 release:
+
+1. **Duplicate Tier Merging (`★ → ★★ → ★★★`):** Buying a duplicate Weapon or Modifier merges it in-place (1.0× → 1.6× → 2.5× output, +1 Augment Socket per merge) with a gold `MERGE → T2/T3` badge in the Shop.
+2. **Chassis Positional Identity (Breech & Muzzle):** Slot 1 (`BREECH`) grants `+20% Fire Rate` and `+15% Crit Chance`; Slot 6 (`MUZZLE`) grants `+35% Size/Knockback` and `+15% Damage` (or mounts `Cyclotron Loop` to supercharge Slot 1).
+3. **Gun Caliber Rating & Procedural Ship Mutation:** The ship visually grows barrel attachments matching Slots 1–6 and ascends across 6 Caliber tiers (`MK-I VECTOR CARBINES` → `OMEGA PLANET CRACKER`), deepening weapon bass harmonics as Caliber rises.
+4. **Jury-Rigger Bench:** In the Shop Inspector, players can gamble `$18` once per Act to **Overclock** a slot (`+40%` output, `25%` chance to weld a Corrupted Augment) or spend `$20` to **Drill Socket** up to 4 sockets.
+5. **Mid-Wave Override Beacons & Shootable Arena Prisms:** Capture pulsing gold zones mid-wave for bonus Scrap + FEVER burst; shoot crystalline Arena Prisms to refract shots into 360° high-damage shock-fans.
+6. **Big Gun FEVER Mode:** Rapid killstreaks fill the FEVER bar; at 100%, activates 6 seconds of gold-grid overdrive (`+35%` Fire Rate, `×2` Geom drops, zero self-recoil).
+7. **Per-Slot Damage Breakdown & Clickable `#gun=` Blueprints:** End-of-run Recap renders each slot's total damage contribution and generates a URL-safe `#gun=<blueprint>` link that boots directly into an interactive Live Test-Fire Showcase.
+8. **Post-Victory Overdrive Endless (Act 4+):** Defeating Act 3 Boss *Omnigon Core* unlocks an optional Endless Overdrive continuation with exponential scaling.
