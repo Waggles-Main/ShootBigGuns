@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>SHOOT BIG GUNS — Stop-to-Shoot Neon Roguelike</title>
-    <meta name="description" content="Stop-to-shoot vertical dungeon roguelike. Dodge enemy telegraphs, plant your feet to fire, stack Archero-2 skill combos, and conquer 15 rooms & 3 bosses.">
-    <meta name="theme-color" content="#050812">
-    <link rel="icon" type="image/svg+xml" href="icon.svg?v=4.0.0">
-    <link rel="manifest" href="manifest.json?v=4.0.0">
-    <link rel="stylesheet" href="styles.css?v=4.0.0">
+    <title>SHOOT BIG GUNS — Twin-Stick Neon Roguelike</title>
+    <meta name="description" content="Geometry-Wars inspired twin-stick dungeon roguelike. Start raw with zero powers, battle 12 distinct vector enemy types, and stack explosive upgrades across 15 rooms & 3 bosses.">
+    <meta name="theme-color" content="#040711">
+    <link rel="icon" type="image/svg+xml" href="icon.svg?v=5.0.0">
+    <link rel="manifest" href="manifest.json?v=5.0.0">
+    <link rel="stylesheet" href="styles.css?v=5.0.0">
 </head>
 <body>
     <canvas id="game-canvas" aria-label="Shoot Big Guns Arena"></canvas>
@@ -17,7 +17,10 @@
     <div id="hud" class="hidden" aria-live="polite">
         <div class="hud-top">
             <div class="hud-room">
-                <span class="hud-room-num" id="hud-room-num">ROOM 1/15</span>
+                <div class="hud-room-row">
+                    <span class="hud-room-num" id="hud-room-num">ROOM 1/15</span>
+                    <span class="combo-badge hidden" id="hud-combo">×1</span>
+                </div>
                 <span class="hud-room-name" id="hud-room-name">Four Pillars</span>
             </div>
 
@@ -25,7 +28,7 @@
                 <div class="hp-wrap">
                     <div class="hp-fill" id="hud-hp-fill"></div>
                     <span class="hp-text" id="hud-hp-text">120 / 120</span>
-                    <span class="shield-pip hidden" id="hud-shield-pip" title="Sacred Shield active">🛡</span>
+                    <span class="shield-pip hidden" id="hud-shield-pip" title="Aegis Shield active">🛡</span>
                 </div>
                 <div class="xp-row">
                     <span class="lv-badge" id="hud-lv">LV 1</span>
@@ -53,24 +56,38 @@
 
         <div id="stance-hint" class="stance-hint hidden"></div>
 
+        <!-- Subtle Touch Zone Labels shown briefly in Room 1 -->
+        <div id="touch-guides" class="touch-guides hidden">
+            <span class="zone-pill zone-aim" id="zone-left-lbl">⌖ LEFT: AIM &amp; FIRE</span>
+            <span class="zone-pill zone-move" id="zone-right-lbl">✥ RIGHT: MOVE</span>
+        </div>
+
         <div id="dev-bar" class="dev-bar hidden">
             <button class="dev-btn" id="dev-clear">DEV: CLEAR</button>
             <button class="dev-btn" id="dev-lvl">DEV: LVL+</button>
             <button class="dev-btn" id="dev-boss">DEV: BOSS 5</button>
         </div>
 
-        <div class="skill-strip" id="skill-strip" aria-label="Active Skills"></div>
+        <div class="skill-strip" id="skill-strip" aria-label="Active Upgrades"></div>
     </div>
 
     <!-- TITLE SCREEN OVERLAY -->
     <div id="screen-title" class="overlay">
         <div class="title-card">
-            <div class="title-kicker">15-ROOM STOP-TO-SHOOT ROGUELIKE</div>
+            <div class="title-kicker">TWIN-STICK NEON ROGUELIKE · 15 ROOMS</div>
             <h1 class="game-logo">SHOOT BIG GUNS</h1>
-            <p class="title-sub">Move to dodge telegraphs &amp; use cover. <strong>Stop moving to snap-aim &amp; fire.</strong></p>
+            <p class="title-sub">Start raw with <strong>zero powers</strong>. Outmaneuver 12 vector enemy types, warp the neon grid, and build an unstoppable ship from scratch.</p>
 
-            <div class="weapon-section-label">CHOOSE YOUR WEAPON</div>
-            <div class="weapon-grid" id="weapon-grid"></div>
+            <div class="controls-strip">
+                <div class="ctrl-box ctrl-aim">
+                    <span class="ctrl-badge">LEFT TOUCH / MOUSE · ARROWS</span>
+                    <strong>AIM &amp; SHOOT</strong>
+                </div>
+                <div class="ctrl-box ctrl-move">
+                    <span class="ctrl-badge">RIGHT TOUCH / WASD</span>
+                    <strong>MOVE &amp; DODGE</strong>
+                </div>
+            </div>
 
             <div class="title-cta-row">
                 <button class="btn-primary" id="btn-play">⚡ PLAY RUN</button>
@@ -78,7 +95,7 @@
             </div>
 
             <div class="title-footer">
-                <span class="ctrl-pill">WASD / Arrows / Drag Anywhere</span>
+                <span class="ctrl-pill">12 Enemy Types · 3 Bosses · 38 Upgrades</span>
                 <div class="title-mini-btns">
                     <button class="btn-ghost" id="btn-how">? Controls</button>
                     <button class="btn-ghost" id="btn-title-settings">⚙ Settings</button>
@@ -92,6 +109,6 @@
         <div class="modal-box" id="modal-box"></div>
     </div>
 
-    <script type="module" src="src/main.js?v=4.0.0"></script>
+    <script type="module" src="src/main.js?v=5.0.0"></script>
 </body>
 </html>

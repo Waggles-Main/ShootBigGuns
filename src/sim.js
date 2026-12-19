@@ -1,50 +1,65 @@
-// 60Hz Archero-2 Core Room Simulation Engine (v4.0).
-// True Stop-to-Shoot rhythm, single-screen 540x820 obstacle rooms with solid cover
-// & pits, Line-of-Sight auto-aim, 5 readable 4-beat telegraphed enemies,
-// 3 multi-phase Bosses, XP/Heart vacuum on room clear, top Exit Door,
-// Orbs+Circle Web, Strikes+Beam Strike, Meteors, Sprites, and Slow Field.
+// 60Hz Twin-Stick Geometry-Wars × Archero-2 Simulation Engine (v5.0).
+// Full 360° decoupled Move + Aim twin-stick controls, ZERO starting powers,
+// reactive SpringGrid warping neon floor, Kill Combo Multiplier,
+// 12 distinct enemy archetypes (Pinwheel, Grunt, Aim-Dodging Weaver, Charger,
+// Spitter, Splitter + Mini-Shards, Prism Bouncer, Mortar, Laser Sentinel,
+// Shield Phalanx, Gravity Well Black Hole, Neon Snake) + 3 Multi-Phase Bosses.
 
 import { makeRng } from './prng.js';
 import {
     ROOM_W, ROOM_H, WALL_T, DOOR_X, DOOR_W,
     pickRoomTemplate, resolveCircleObstacles, hitsAnyObstacle,
-    hasLineOfSight, raycastSolidWall, checkBulletSolidHit,
+    raycastSolidWall, checkBulletSolidHit,
 } from './rooms.js';
 import { TOTAL_ROOMS, computeHeroStats } from './skills.js';
-import { FxPool } from './grid-fx.js';
+import { SpringGrid, FxPool } from './grid-fx.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
+function angleDiff(a, b) {
+    let d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+}
 
 export const ENEMY_DEFS = {
-    charger:  { id: 'charger',  name: 'Charger',        color: '#ff4a68', hp: 52,  radius: 15, speed: 105, xp: 18, dmg: 18, shape: 'triangle' },
-    spitter:  { id: 'spitter',  name: 'Spitter',        color: '#ff9d3b', hp: 46,  radius: 15, speed: 80,  xp: 18, dmg: 16, shape: 'hex' },
-    mortar:   { id: 'mortar',   name: 'Mortar',         color: '#c06bff', hp: 58,  radius: 16, speed: 62,  xp: 22, dmg: 20, shape: 'octagon' },
-    bouncer:  { id: 'bouncer',  name: 'Prism Bouncer',  color: '#ffd147', hp: 54,  radius: 15, speed: 82,  xp: 22, dmg: 18, shape: 'diamond' },
-    sentinel: { id: 'sentinel', name: 'Laser Sentinel', color: '#57f2ff', hp: 62,  radius: 15, speed: 45,  xp: 26, dmg: 22, shape: 'cross' },
+    wanderer:  { id: 'wanderer',  name: 'Pinwheel',       color: '#b07bff', hp: 34,  radius: 14, speed: 120, xp: 14, dmg: 14, shape: 'pinwheel' },
+    grunt:     { id: 'grunt',     name: 'Chaser Grunt',   color: '#4da6ff', hp: 42,  radius: 14, speed: 128, xp: 15, dmg: 16, shape: 'diamond' },
+    weaver:    { id: 'weaver',    name: 'Weaver',         color: '#3dff8b', hp: 40,  radius: 14, speed: 138, xp: 18, dmg: 16, shape: 'square' },
+    charger:   { id: 'charger',   name: 'Crimson Lancer', color: '#ff4a68', hp: 54,  radius: 15, speed: 108, xp: 20, dmg: 18, shape: 'triangle' },
+    spitter:   { id: 'spitter',   name: 'Plasma Hydra',   color: '#ff9d3b', hp: 48,  radius: 15, speed: 84,  xp: 18, dmg: 16, shape: 'hex' },
+    splitter:  { id: 'splitter',  name: 'Mitosis Core',   color: '#ff47d1', hp: 58,  radius: 17, speed: 92,  xp: 20, dmg: 18, shape: 'pentagon' },
+    minishard: { id: 'minishard', name: 'Mini Shard',     color: '#ff7ee6', hp: 22,  radius: 9,  speed: 176, xp: 7,  dmg: 12, shape: 'shard' },
+    bouncer:   { id: 'bouncer',   name: 'Prism Bouncer',  color: '#ffd147', hp: 54,  radius: 15, speed: 88,  xp: 22, dmg: 18, shape: 'crystal' },
+    mortar:    { id: 'mortar',    name: 'Artillery',      color: '#c06bff', hp: 60,  radius: 16, speed: 64,  xp: 22, dmg: 20, shape: 'octagon' },
+    sentinel:  { id: 'sentinel',  name: 'Laser Sentinel', color: '#57f2ff', hp: 62,  radius: 15, speed: 46,  xp: 24, dmg: 22, shape: 'cross' },
+    phalanx:   { id: 'phalanx',   name: 'Shield Phalanx', color: '#78e8ff', hp: 68,  radius: 16, speed: 78,  xp: 24, dmg: 18, shape: 'phalanx' },
+    blackhole: { id: 'blackhole', name: 'Gravity Well',   color: '#ff3b7f', hp: 92,  radius: 20, speed: 34,  xp: 32, dmg: 22, shape: 'blackhole' },
+    snake:     { id: 'snake',     name: 'Neon Wyrm',      color: '#b8ff3b', hp: 74,  radius: 14, speed: 154, xp: 26, dmg: 18, shape: 'snake' },
 };
 
 export const BOSS_DEFS = {
-    5:  { id: 'crimson_warden',  name: 'CRIMSON WARDEN',  color: '#ff4a68', hp: 1450, radius: 34, dmg: 24, subtitle: 'Relentless Charger · Mortar Barrage' },
-    10: { id: 'prism_architect', name: 'PRISM ARCHITECT', color: '#57f2ff', hp: 3600, radius: 36, dmg: 28, subtitle: 'Cross Laser Sweep · Ricochet Orbs' },
-    15: { id: 'omnigon_emperor', name: 'OMNIGON EMPEROR', color: '#ffd147', hp: 7800, radius: 38, dmg: 32, subtitle: 'Curtain Walls · Tri-Laser Lock · Meteor Storm' },
+    5:  { id: 'crimson_warden',  name: 'CRIMSON WARDEN',  color: '#ff4a68', hp: 1650, radius: 34, dmg: 24, subtitle: 'Relentless Lancer · Mortar Barrage' },
+    10: { id: 'prism_architect', name: 'PRISM ARCHITECT', color: '#57f2ff', hp: 3900, radius: 36, dmg: 28, subtitle: 'Cross Laser Sweep · Ricochet Orbs' },
+    15: { id: 'omnigon_emperor', name: 'OMNIGON EMPEROR', color: '#ffd147', hp: 8400, radius: 38, dmg: 32, subtitle: 'Curtain Walls · Tri-Laser Lock · Meteor Storm' },
 };
 
-export class ArcheroSim {
+export class TwinStickSim {
     constructor({ audio = null, shakeScale = 1.0 } = {}) {
         this.w = ROOM_W;
         this.h = ROOM_H;
         this.audio = audio;
         this.shakeScale = shakeScale;
+        this.grid = new SpringGrid(ROOM_W, ROOM_H, 16, 24);
         this.fx = new FxPool();
-        this.resetRun({ seed: 'demo', weaponId: 'beam_staff' });
+        this.resetRun({ seed: 'demo' });
     }
 
-    resetRun({ seed, weaponId }) {
+    resetRun({ seed }) {
         this.seed = seed;
-        this.weaponId = weaponId;
-        this.skills = {}; // skillId -> stack count
-        this.skillOrder = []; // order drafted for HUD icons
+        this.skills = {};
+        this.skillOrder = [];
         this.roomIndex = 0;
         this.time = 0;
         this.over = false;
@@ -55,12 +70,18 @@ export class ArcheroSim {
         this.reviveUsed = false;
         this.devilHpMult = 1.0;
 
-        this.stats = computeHeroStats(this.weaponId, this.skills);
+        // Geometry Wars Kill Combo Multiplier
+        this.combo = 1;
+        this.comboTimer = 0;
+        this.maxCombo = 1;
+
+        this.stats = computeHeroStats(this.skills);
         this.player = {
             x: ROOM_W * 0.5,
             y: ROOM_H - 96,
             vx: 0, vy: 0,
-            angle: -Math.PI * 0.5,
+            moveAngle: -Math.PI * 0.5,
+            aimAngle: -Math.PI * 0.5,
             radius: 14,
             hurtbox: this.stats.hurtbox,
             hp: this.stats.maxHp,
@@ -68,13 +89,12 @@ export class ArcheroSim {
             shield: 0,
             invuln: 0,
             moving: false,
-            attackCd: 0.15,
-            plantTime: 0,
-            standRamp: 0,
+            firing: false,
+            attackCd: 0.12,
             recoilKick: 0,
             level: 1,
             xp: 0,
-            xpNeeded: 52,
+            xpNeeded: 58,
         };
 
         this.obstacles = [];
@@ -85,19 +105,17 @@ export class ArcheroSim {
         this.doorOpen = false;
         this.doorPulse = 0;
         this.encounterTriggered = false;
-        this.lockedTarget = null;
 
         this.enemies = [];
         this.boss = null;
         this.bullets = [];
         this.enemyBullets = [];
-        this.enemyLasers = [];  // active telegraphed or firing laser beams
-        this.mortarZones = [];  // enemy filling red danger rings
+        this.enemyLasers = [];
+        this.mortarZones = [];
         this.echoQueue = [];
         this.tracers = [];
-        this.pickups = [];      // { x, y, vx, vy, kind: 'xp'|'heart', val, mag }
+        this.pickups = [];
 
-        // Autonomous Archero-2 engines
         this.orbs = [];
         this.orbAngle = 0;
         this.orbLaserCd = 0.8;
@@ -107,13 +125,13 @@ export class ArcheroSim {
         this.meteorAutoCd = 1.4;
         this.sprites = [];
 
-        this.pendingEvent = null; // { type: 'levelup'|'valkyrie'|'angel'|'devil'|'victory'|'defeat', ... }
+        this.pendingEvent = null; // NO starting power draft — pure raw start!
         this.enterRoom(1);
     }
 
     recomputeStats(healRatio = 0) {
         const oldMax = this.player.maxHp;
-        this.stats = computeHeroStats(this.weaponId, this.skills);
+        this.stats = computeHeroStats(this.skills);
         this.player.maxHp = Math.max(30, Math.round(this.stats.maxHp * this.devilHpMult));
         this.player.hurtbox = this.stats.hurtbox;
         if (this.player.maxHp > oldMax) {
@@ -133,7 +151,7 @@ export class ArcheroSim {
     addSkill(skillId) {
         this.skills[skillId] = (this.skills[skillId] || 0) + 1;
         if (!this.skillOrder.includes(skillId)) this.skillOrder.push(skillId);
-        const heal = skillId === 'hp_boost' ? 0.30 : skillId === 'giants_strength' ? 0.30 : 0;
+        const heal = skillId === 'hp_boost' || skillId === 'giants_strength' ? 0.30 : 0;
         this.recomputeStats(heal);
     }
 
@@ -141,7 +159,8 @@ export class ArcheroSim {
         this.devilHpMult = Math.max(0.35, this.devilHpMult * 0.80);
         this.addSkill(skillId);
         this.player.hp = Math.max(1, Math.min(this.player.hp, this.player.maxHp));
-        this.fx.spawnRing(this.player.x, this.player.y, 90, '#c06bff', 0.45, 4);
+        this.grid.applyImpulse(this.player.x, this.player.y, 170, 260);
+        this.fx.spawnRing(this.player.x, this.player.y, 100, '#c06bff', 0.45, 4);
         this.fx.spawnText(this.player.x, this.player.y - 24, 'PACT SEALED!', '#c06bff', 15);
     }
 
@@ -156,7 +175,7 @@ export class ArcheroSim {
             this.fx.spawnText(this.player.x, this.player.y - 24, 'ATK UP!', '#ff9d3b', 15);
         } else if (choice === 'aspd') {
             this.addSkill('aspd_up');
-            this.fx.spawnText(this.player.x, this.player.y - 24, 'ATK SPD UP!', '#52ffb8', 15);
+            this.fx.spawnText(this.player.x, this.player.y - 24, 'FIRE RATE UP!', '#52ffb8', 15);
         }
     }
 
@@ -198,21 +217,19 @@ export class ArcheroSim {
         this.doorOpen = false;
         this.doorPulse = 0;
         this.encounterTriggered = false;
-        this.lockedTarget = null;
 
         const rng = makeRng(this.seed, 'room', roomIndex);
         const tmpl = pickRoomTemplate(roomIndex, this.isBossRoom, rng);
         this.roomName = tmpl.name;
         this.obstacles = tmpl.obstacles.map(o => ({ ...o }));
 
-        // Reset player to bottom entrance cleanly
         this.player.x = ROOM_W * 0.5;
         this.player.y = ROOM_H - 86;
         this.player.vx = 0; this.player.vy = 0;
-        this.player.angle = -Math.PI * 0.5;
-        this.player.attackCd = 0.28;
-        this.player.standRamp = 0;
-        this.player.invuln = 0.7;
+        this.player.moveAngle = -Math.PI * 0.5;
+        this.player.aimAngle = -Math.PI * 0.5;
+        this.player.attackCd = 0.14;
+        this.player.invuln = 0.75;
         if (this.stats.sacredShield) this.player.shield = 1;
 
         this.bullets.length = 0;
@@ -227,60 +244,81 @@ export class ArcheroSim {
         this.enemies.length = 0;
         this.boss = null;
 
+        this.grid.applyImpulse(this.player.x, this.player.y, 160, 220);
+
         if (this.isBossRoom) {
             this._spawnBoss(roomIndex);
         } else {
             this._spawnRoomSquad(roomIndex, rng);
         }
-
-        // Opening Lucky Draft on Room 1 (Archero 2 signature instant fun!)
-        if (roomIndex === 1 && this.skillOrder.length === 0) {
-            this.pendingEvent = { type: 'levelup', title: 'CHOOSE STARTING SKILL', roomIndex: 1 };
-        }
     }
 
     _spawnRoomSquad(roomIndex, rng) {
-        const act = roomIndex <= 5 ? 1 : roomIndex <= 10 ? 2 : 3;
-        const hpScale = Math.pow(1.22, roomIndex - 1);
-        const count = Math.min(8, 3 + Math.floor(roomIndex * 0.42));
+        const hpScale = Math.pow(1.20, roomIndex - 1);
+        // Curated progressive roster introducing all 12 distinct Geometry Wars / Doom archetypes!
+        let squad = [];
+        if (roomIndex === 1) {
+            squad = ['wanderer', 'wanderer', 'grunt', 'weaver', 'weaver'];
+        } else if (roomIndex === 2) {
+            squad = ['grunt', 'weaver', 'splitter', 'spitter', 'wanderer', 'grunt'];
+        } else if (roomIndex === 3) {
+            squad = ['charger', 'phalanx', 'weaver', 'spitter', 'splitter', 'grunt'];
+        } else if (roomIndex === 4) {
+            squad = ['mortar', 'bouncer', 'phalanx', 'charger', 'weaver', 'splitter', 'spitter'];
+        } else {
+            const count = Math.min(11, 5 + Math.floor(roomIndex * 0.5));
+            const pool = roomIndex <= 7
+                ? ['grunt', 'weaver', 'charger', 'spitter', 'splitter', 'bouncer', 'mortar', 'phalanx', 'snake']
+                : roomIndex <= 10
+                    ? ['weaver', 'charger', 'spitter', 'splitter', 'bouncer', 'mortar', 'sentinel', 'phalanx', 'snake', 'blackhole']
+                    : ['weaver', 'charger', 'splitter', 'bouncer', 'mortar', 'sentinel', 'phalanx', 'snake', 'blackhole', 'spitter'];
+            // Guarantee at least one marquee Geometry Wars threat in Act 2/3 rooms
+            if (roomIndex === 6) squad.push('snake', 'sentinel');
+            if (roomIndex === 8) squad.push('blackhole', 'snake');
+            if (roomIndex >= 11) squad.push('blackhole', 'phalanx');
+            while (squad.length < count) {
+                squad.push(pool[Math.floor(rng() * pool.length)]);
+            }
+        }
 
-        // Curated progressive enemy roster so Room 1 is super readable, Act 2 adds Bouncers/Sentinels!
-        const pool = roomIndex === 1
-            ? ['charger', 'spitter', 'spitter']
-            : act === 1
-                ? ['charger', 'spitter', 'mortar', 'bouncer']
-                : act === 2
-                    ? ['charger', 'spitter', 'mortar', 'bouncer', 'sentinel']
-                    : ['charger', 'spitter', 'mortar', 'bouncer', 'sentinel', 'sentinel'];
-
-        for (let i = 0; i < count; i++) {
-            const type = pool[Math.floor(rng() * pool.length)];
+        for (let i = 0; i < squad.length; i++) {
+            const type = squad[i];
             const def = ENEMY_DEFS[type];
             let x = ROOM_W * 0.5, y = 160;
-            for (let tries = 0; tries < 24; tries++) {
-                x = WALL_T + 36 + rng() * (ROOM_W - (WALL_T + 36) * 2);
-                y = WALL_T + 46 + rng() * (ROOM_H * 0.56);
-                if (!hitsAnyObstacle(x, y, def.radius + 8, this.obstacles) && dist2(x, y, this.player.x, this.player.y) > 220 * 220) break;
+            for (let tries = 0; tries < 28; tries++) {
+                x = WALL_T + 38 + rng() * (ROOM_W - (WALL_T + 38) * 2);
+                y = WALL_T + 46 + rng() * (ROOM_H * 0.55);
+                if (!hitsAnyObstacle(x, y, def.radius + 10, this.obstacles) && dist2(x, y, this.player.x, this.player.y) > 235 * 235) break;
             }
-            this._createEnemy(type, x, y, hpScale, 0.45 + i * 0.14);
+            this._createEnemy(type, x, y, hpScale, 0.35 + i * 0.11);
         }
     }
 
-    _createEnemy(type, x, y, hpScale, initialDelay = 0.7) {
-        const def = ENEMY_DEFS[type] || ENEMY_DEFS.spitter;
+    _createEnemy(type, x, y, hpScale, initialDelay = 0.65) {
+        const def = ENEMY_DEFS[type] || ENEMY_DEFS.grunt;
         const hp = Math.round(def.hp * hpScale);
+        const randA = Math.random() * Math.PI * 2;
+        const segments = type === 'snake'
+            ? Array.from({ length: 6 }, (_, idx) => ({ x: x - idx * 11, y }))
+            : null;
+
         this.enemies.push({
             type: def.id, shape: def.shape, color: def.color,
-            x, y, vx: 0, vy: 0,
+            x, y, vx: Math.cos(randA) * def.speed, vy: Math.sin(randA) * def.speed,
             radius: def.radius, speed: def.speed,
             hp, maxHp: hp, xp: def.xp, dmg: def.dmg,
             angle: Math.PI * 0.5,
-            state: 'move',       // 'move' | 'telegraph' | 'attack' | 'recover'
-            stateTimer: initialDelay + Math.random() * 0.5,
-            moveDirX: (Math.random() - 0.5) * 2,
-            moveDirY: (Math.random() - 0.5) * 2,
+            spin: Math.random() * Math.PI * 2,
+            state: 'move',
+            stateTimer: initialDelay + Math.random() * 0.55,
+            moveDirX: Math.cos(randA),
+            moveDirY: Math.sin(randA),
             aimAngle: Math.PI * 0.5,
             dashVx: 0, dashVy: 0,
+            laserEnd: null,
+            shieldAngle: Math.PI * 0.5,
+            wellCharge: 0,
+            segments,
             hitFlash: 0,
             burnTimer: 0, burnDps: 0,
             freezeTimer: 0, freezeCd: 0,
@@ -295,8 +333,8 @@ export class ArcheroSim {
             x: ROOM_W * 0.5, y: 175, vx: 0, vy: 0,
             hp: bDef.hp, maxHp: bDef.hp,
             phase: 1, angle: Math.PI * 0.5,
-            state: 'move', // 'move' | 'telegraph' | 'attack' | 'recover'
-            stateTimer: 1.1,
+            state: 'move',
+            stateTimer: 1.0,
             patternIdx: 0,
             aimAngle: Math.PI * 0.5,
             dashVx: 0, dashVy: 0,
@@ -305,13 +343,15 @@ export class ArcheroSim {
             burnTimer: 0, burnDps: 0,
             freezeTimer: 0, freezeCd: 0,
         };
-        this.fx.spawnRing(this.boss.x, this.boss.y, 160, this.boss.color, 0.55, 5);
+        this.grid.applyImpulse(this.boss.x, this.boss.y, 240, 420);
+        this.fx.spawnRing(this.boss.x, this.boss.y, 170, this.boss.color, 0.55, 5);
         this.fx.addTrauma(0.45 * this.shakeScale);
         if (this.audio) this.audio.playBossRoar();
     }
 
-    step(dt, input) {
+    step(dt, input = {}) {
         dt = Math.min(0.05, dt);
+        this.grid.update(dt);
         this.fx.update(dt);
         for (let i = this.tracers.length - 1; i >= 0; i--) {
             this.tracers[i].life -= dt;
@@ -319,6 +359,12 @@ export class ArcheroSim {
         }
         if (this.over || this.pendingEvent) return;
         this.time += dt;
+
+        // Combo decay
+        if (this.comboTimer > 0) {
+            this.comboTimer = Math.max(0, this.comboTimer - dt);
+            if (this.comboTimer <= 0) this.combo = 1;
+        }
 
         this._updatePlayer(dt, input);
         this._updateEchoes(dt);
@@ -335,70 +381,64 @@ export class ArcheroSim {
         const p = this.player;
         const s = this.stats;
         p.invuln = Math.max(0, p.invuln - dt);
-        p.recoilKick = Math.max(0, p.recoilKick - dt * 14);
+        p.recoilKick = Math.max(0, p.recoilKick - dt * 16);
         p.attackCd = Math.max(0, p.attackCd - dt);
 
+        // 1. Movement Stick (Right Touch / WASD)
         const mx = input.moveX || 0;
         const my = input.moveY || 0;
-        const mag = Math.hypot(mx, my);
-        p.moving = mag > 0.08;
+        const moveMag = Math.hypot(mx, my);
+        p.moving = moveMag > 0.06;
 
         if (p.moving) {
-            const nx = mx / Math.max(1, mag);
-            const ny = my / Math.max(1, mag);
-            const spd = s.moveSpeed * Math.min(1, mag);
+            const nx = mx / Math.max(1, moveMag);
+            const ny = my / Math.max(1, moveMag);
+            const spd = s.moveSpeed * Math.min(1, moveMag);
             p.vx = nx * spd;
             p.vy = ny * spd;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            p.angle = Math.atan2(ny, nx);
-            p.plantTime = 0;
-            p.standRamp = Math.max(0, p.standRamp - dt * 0.9);
+            p.moveAngle = Math.atan2(ny, nx);
         } else {
-            p.vx = 0; p.vy = 0;
-            p.plantTime += dt;
-            if (s.standStrong) p.standRamp = Math.min(1, p.standRamp + dt * 0.32);
+            p.vx = 0;
+            p.vy = 0;
+        }
+
+        // Subtle gravity pull from active Black Holes (Geometry Wars tension!)
+        for (const e of this.enemies) {
+            if (e.type !== 'blackhole' || e.warpTimer > 0 || e.hp <= 0 || e.freezeTimer > 0) continue;
+            const dx = e.x - p.x;
+            const dy = e.y - p.y;
+            const d = Math.hypot(dx, dy);
+            if (d > 20 && d < 220) {
+                const pull = (1 - d / 220) * 105;
+                p.x += (dx / d) * pull * dt;
+                p.y += (dy / d) * pull * dt;
+            }
         }
 
         resolveCircleObstacles(p, this.obstacles, this.doorOpen);
 
-        // Target Acquisition (Prefers closest living enemy with clear Line-of-Sight!)
-        this.lockedTarget = this._findBestTarget();
+        // 2. Aim Stick (Left Touch / Mouse Cursor / Arrow Keys) — FULL 360° TWIN-STICK!
+        const ax = input.aimX || 0;
+        const ay = input.aimY || 0;
+        const aimMag = Math.hypot(ax, ay);
+        if (aimMag > 0.08) {
+            p.aimAngle = Math.atan2(ay, ax);
+        }
 
-        // --- TRUE ARCHERO-2 STOP-TO-SHOOT RHYTHM! ---
-        const canShoot = !this.roomCleared && this.lockedTarget && (!p.moving || s.weaponDetach);
-        if (canShoot) {
-            const aimAng = Math.atan2(this.lockedTarget.y - p.y, this.lockedTarget.x - p.x);
-            if (!p.moving) p.angle = aimAng;
-            if (p.attackCd <= 0 && (p.plantTime >= 0.04 || s.weaponDetach)) {
-                const standAs = 1 + p.standRamp * 0.95;
-                p.attackCd = 1 / (s.attackSpeed * standAs);
-                p.recoilKick = 1.0;
-                this._fireVolley(aimAng, 1.0);
-                // Schedule Multishot echo volleys!
-                for (let m = 1; m <= s.multishot; m++) {
-                    this.echoQueue.push({ delay: m * 0.11, scale: 1.0 });
-                }
+        p.firing = Boolean(input.firing) && !this.roomCleared;
+
+        if (p.firing && p.attackCd <= 0) {
+            const comboFactor = s.momentum ? Math.min(1, (this.combo - 1) / 8) : 0;
+            const momAs = 1 + comboFactor * 0.75;
+            p.attackCd = 1 / (s.attackSpeed * momAs);
+            p.recoilKick = 1.0;
+            this._fireVolley(p.aimAngle, 1.0);
+            for (let m = 1; m <= s.multishot; m++) {
+                this.echoQueue.push({ delay: m * 0.09, scale: 1.0, angle: p.aimAngle });
             }
         }
-    }
-
-    _findBestTarget() {
-        const p = this.player;
-        const ignoreWalls = this.stats.wallPierce || this.stats.homing > 0;
-        let bestLos = null, bestLosD = Infinity;
-        let bestAny = null, bestAnyD = Infinity;
-
-        const candidates = this.boss && this.boss.hp > 0 ? [...this.enemies, this.boss] : this.enemies;
-        for (const e of candidates) {
-            if (e.warpTimer > 0 || e.hp <= 0) continue;
-            const d2 = dist2(p.x, p.y, e.x, e.y);
-            if (d2 < bestAnyD) { bestAnyD = d2; bestAny = e; }
-            if (ignoreWalls || hasLineOfSight(p.x, p.y, e.x, e.y, this.obstacles)) {
-                if (d2 < bestLosD) { bestLosD = d2; bestLos = e; }
-            }
-        }
-        return bestLos || (ignoreWalls ? bestAny : null);
     }
 
     _updateEchoes(dt) {
@@ -406,10 +446,8 @@ export class ArcheroSim {
             this.echoQueue[i].delay -= dt;
             if (this.echoQueue[i].delay <= 0) {
                 const eq = this.echoQueue.splice(i, 1)[0];
-                const tgt = this._findBestTarget();
-                if (tgt && !this.roomCleared) {
-                    const ang = Math.atan2(tgt.y - this.player.y, tgt.x - this.player.x);
-                    this._fireVolley(ang, eq.scale, true);
+                if (!this.roomCleared) {
+                    this._fireVolley(this.player.aimAngle, eq.scale, true);
                 }
             }
         }
@@ -418,7 +456,8 @@ export class ArcheroSim {
     _fireVolley(aimAng, dmgScale = 1.0, isEcho = false) {
         const p = this.player;
         const s = this.stats;
-        const standAtk = 1 + p.standRamp * 0.35;
+        const comboFactor = s.momentum ? Math.min(1, (this.combo - 1) / 8) : 0;
+        const momAtk = 1 + comboFactor * 0.35;
         const perpX = -Math.sin(aimAng), perpY = Math.cos(aimAng);
 
         if (this.audio && !isEcho) {
@@ -426,44 +465,42 @@ export class ArcheroSim {
             this.audio.playShoot(pat, Math.min(6, Math.ceil(this.roomIndex / 3)));
         }
 
-        // Front parallel shots (Front Arrow + Griffin Twin Claws)
+        // Front parallel shots
         const fCount = s.frontShots;
         for (let i = 0; i < fCount; i++) {
-            const lateral = fCount > 1 ? ((i - (fCount - 1) * 0.5) * 11) : 0;
+            const lateral = fCount > 1 ? ((i - (fCount - 1) * 0.5) * 10) : 0;
             this._spawnPlayerBullet(
                 p.x + Math.cos(aimAng) * 16 + perpX * lateral,
                 p.y + Math.sin(aimAng) * 16 + perpY * lateral,
-                aimAng, s.mainBulletDmg * dmgScale * standAtk, s.atkPower * standAtk, true
+                aimAng, s.mainBulletDmg * dmgScale * momAtk, s.atkPower * momAtk, true
             );
         }
 
-        // Diagonal shots (+2 per stack)
+        // Diagonal streams
         for (let d = 1; d <= s.diagonalPairs; d++) {
-            const spread = 0.36 + (d - 1) * 0.22;
-            this._spawnPlayerBullet(p.x + Math.cos(aimAng - spread) * 14, p.y + Math.sin(aimAng - spread) * 14, aimAng - spread, s.mainBulletDmg * dmgScale * standAtk, s.atkPower * standAtk, true);
-            this._spawnPlayerBullet(p.x + Math.cos(aimAng + spread) * 14, p.y + Math.sin(aimAng + spread) * 14, aimAng + spread, s.mainBulletDmg * dmgScale * standAtk, s.atkPower * standAtk, true);
+            const spread = 0.34 + (d - 1) * 0.22;
+            this._spawnPlayerBullet(p.x + Math.cos(aimAng - spread) * 14, p.y + Math.sin(aimAng - spread) * 14, aimAng - spread, s.mainBulletDmg * dmgScale * momAtk, s.atkPower * momAtk, true);
+            this._spawnPlayerBullet(p.x + Math.cos(aimAng + spread) * 14, p.y + Math.sin(aimAng + spread) * 14, aimAng + spread, s.mainBulletDmg * dmgScale * momAtk, s.atkPower * momAtk, true);
         }
 
-        // Rear shot
+        // Rear cannon
         if (s.rearShots > 0) {
             const back = aimAng + Math.PI;
-            this._spawnPlayerBullet(p.x + Math.cos(back) * 14, p.y + Math.sin(back) * 14, back, s.mainBulletDmg * dmgScale * standAtk, s.atkPower * standAtk, true);
+            this._spawnPlayerBullet(p.x + Math.cos(back) * 14, p.y + Math.sin(back) * 14, back, s.mainBulletDmg * dmgScale * momAtk, s.atkPower * momAtk, true);
         }
 
-        // Assault Strikes & Meteor Pursuit procs on attack!
-        if (!isEcho && s.strikes > 0 && Math.random() < Math.min(0.65, 0.28 * s.strikes)) {
+        if (!isEcho && s.strikes > 0 && Math.random() < Math.min(0.55, 0.22 * s.strikes)) {
             this._spawnStrike(p.x, p.y);
         }
-        if (!isEcho && s.meteors > 0 && Math.random() < Math.min(0.55, 0.20 * s.meteors)) {
+        if (!isEcho && s.meteors > 0 && Math.random() < Math.min(0.45, 0.16 * s.meteors)) {
             this._spawnMeteor();
         }
     }
 
     _spawnPlayerBullet(x, y, angle, mainDmg, elemAtk, isPrimary = true, overrides = {}) {
         const s = this.stats;
-        if (this.bullets.length >= 240) this.bullets.shift();
-        const closeCrit = (s.closeCritBonus && this.lockedTarget && dist2(this.player.x, this.player.y, this.lockedTarget.x, this.lockedTarget.y) < 190 * 190) ? s.closeCritBonus : 0;
-        const isCrit = Math.random() < Math.min(0.95, s.critChance + closeCrit);
+        if (this.bullets.length >= 260) this.bullets.shift();
+        const isCrit = Math.random() < Math.min(0.95, s.critChance);
         const spd = overrides.speed ?? s.projSpeed;
         const life = (overrides.range ?? s.range) / Math.max(120, spd);
 
@@ -476,7 +513,7 @@ export class ArcheroSim {
             isCrit,
             isPrimary,
             pattern: overrides.pattern ?? s.pattern,
-            color: isCrit ? '#fff28a' : (overrides.color ?? s.weapon.color),
+            color: isCrit ? '#fff28a' : (overrides.color ?? (s.pattern === 'cannon' ? '#ff9d3b' : '#57f2ff')),
             size: overrides.size ?? s.projSize * (isCrit ? 1.15 : 1),
             pierce: overrides.pierce ?? s.pierce,
             ricochet: overrides.ricochet ?? s.ricochet,
@@ -497,14 +534,11 @@ export class ArcheroSim {
             b.life -= dt;
             if (b.life <= 0) { this.bullets.splice(i, 1); continue; }
 
-            // Tracking Eye aggressive homing!
             if (b.homing > 0) {
                 const tgt = this._closestLivingEnemy(b.x, b.y, 440, b.hitSet);
                 if (tgt) {
                     const desired = Math.atan2(tgt.y - b.y, tgt.x - b.x);
-                    let diff = desired - Math.atan2(b.vy, b.vx);
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    const diff = angleDiff(desired, Math.atan2(b.vy, b.vx));
                     const na = Math.atan2(b.vy, b.vx) + clamp(diff, -b.homing * dt, b.homing * dt);
                     b.vx = Math.cos(na) * b.speed;
                     b.vy = Math.sin(na) * b.speed;
@@ -515,7 +549,7 @@ export class ArcheroSim {
             b.y += b.vy * dt;
             b.angle = Math.atan2(b.vy, b.vx);
 
-            // Solid Wall & Cover Pillar Collision (or Wall-Pierce / Bounce!)
+            // Solid Wall & Cover Pillar Collision
             const outerHit = b.x < WALL_T || b.x > ROOM_W - WALL_T || b.y < WALL_T || b.y > ROOM_H - WALL_T;
             const hitCheck = b.wallPierce && !outerHit
                 ? { hit: false }
@@ -545,10 +579,21 @@ export class ArcheroSim {
                 if (tgt.warpTimer > 0 || tgt.hp <= 0 || b.hitSet.has(tgt)) continue;
                 const rr = tgt.radius + b.size;
                 if (dist2(b.x, b.y, tgt.x, tgt.y) <= rr * rr) {
+                    // Shield Phalanx blocks frontal non-piercing shots!
+                    if (tgt.type === 'phalanx' && tgt.freezeTimer <= 0 && b.pierce <= 0) {
+                        const hitFromAng = Math.atan2(b.y - tgt.y, b.x - tgt.x);
+                        if (Math.abs(angleDiff(hitFromAng, tgt.shieldAngle)) < 1.05) {
+                            this.fx.spawnBurst(b.x, b.y, '#78e8ff', 6, 170, 2.2);
+                            this.fx.spawnText(tgt.x, tgt.y - tgt.radius - 6, 'BLOCK', '#78e8ff', 10);
+                            if (b.blastRadius > 0) this._explodeBlast(b.x, b.y, b.blastRadius, b.elemAtk * 0.55);
+                            consumed = true;
+                            break;
+                        }
+                    }
+
                     b.hitSet.add(tgt);
                     this._onBulletImpact(b, tgt);
 
-                    // Split Shot on impact!
                     if (b.canSplit) {
                         b.canSplit = false;
                         for (const off of [-0.55, 0, 0.55]) {
@@ -559,9 +604,8 @@ export class ArcheroSim {
                         }
                     }
 
-                    // Ricochet (monster-to-monster bounce!)
                     if (b.ricochet > 0) {
-                        const next = this._closestLivingEnemy(tgt.x, tgt.y, 230, b.hitSet);
+                        const next = this._closestLivingEnemy(tgt.x, tgt.y, 240, b.hitSet);
                         if (next) {
                             b.ricochet -= 1;
                             b.damage *= 0.72;
@@ -588,13 +632,15 @@ export class ArcheroSim {
 
     _onBulletImpact(b, tgt) {
         const s = this.stats;
+        if (tgt.type === 'blackhole') {
+            tgt.wellCharge = Math.min(1, (tgt.wellCharge || 0) + 0.14);
+            this.grid.applyImpulse(tgt.x, tgt.y, 90, -140);
+        }
         this._damageTarget(tgt, b.damage, b.isCrit, b.x, b.y);
 
-        // Dragon Crossbow Explosive Shell!
         if (b.blastRadius > 0) {
             this._explodeBlast(b.x, b.y, b.blastRadius, b.elemAtk * 0.65);
         }
-        // Elemental On-Hits (always scale with full elemAtk — Archero 2 rule!)
         if (s.bolt) {
             const jumps = s.superBolt ? 8 : 4;
             const bDmg = b.elemAtk * (s.superBolt ? 0.56 : 0.35);
@@ -605,8 +651,9 @@ export class ArcheroSim {
     }
 
     _explodeBlast(x, y, rad, dmg) {
+        this.grid.applyImpulse(x, y, rad * 1.9, 260);
         this.fx.spawnRing(x, y, rad, '#ff9d3b', 0.24, 3);
-        this.fx.spawnBurst(x, y, '#ff9d3b', 8, 180, 2.8);
+        this.fx.spawnBurst(x, y, '#ff9d3b', 9, 190, 2.8);
         const targets = this.boss && this.boss.hp > 0 ? [...this.enemies, this.boss] : this.enemies;
         for (const t of targets) {
             if (t.warpTimer > 0 || t.hp <= 0) continue;
@@ -659,7 +706,7 @@ export class ArcheroSim {
         tgt.hitFlash = 1;
         this.totalDamage += dmg;
 
-        if (isCrit || Math.random() < 0.35) {
+        if (isCrit || Math.random() < 0.32) {
             this.fx.spawnText(tgt.x + (Math.random() - 0.5) * 14, tgt.y - tgt.radius - 4, `${Math.round(dmg)}${isCrit ? '!' : ''}`, isCrit ? '#ffd147' : '#ffffff', isCrit ? 14 : 11);
         }
         this.fx.spawnBurst(hx, hy, isCrit ? '#ffd147' : tgt.color, 3, 130, 2);
@@ -679,25 +726,53 @@ export class ArcheroSim {
 
     _onEnemyKilled(e) {
         this.totalKills += 1;
-        this.fx.spawnBurst(e.x, e.y, e.color, 14, 210, 3.2);
-        this.fx.spawnRing(e.x, e.y, e.radius * 2.2, e.color, 0.28, 2.5);
-        if (this.audio) this.audio.playKill(1 + this.roomIndex * 0.2, false);
+        this.combo = Math.min(10, this.combo + 1);
+        this.comboTimer = 3.4;
+        if (this.combo > this.maxCombo) this.maxCombo = this.combo;
 
-        // Drop XP shards & occasional Red Heart!
-        const shards = 2 + (e.xp >= 22 ? 1 : 0);
+        this.grid.applyImpulse(e.x, e.y, e.radius * 6.5, e.type === 'blackhole' ? 480 : 210);
+        this.fx.spawnBurst(e.x, e.y, e.color, 18, 240, 3.2);
+        this.fx.spawnRing(e.x, e.y, e.radius * 2.5, e.color, 0.30, 2.5);
+        this.fx.addTrauma((e.type === 'blackhole' ? 0.32 : 0.08) * this.shakeScale);
+        if (this.audio) this.audio.playKill(this.combo, e.type === 'blackhole' || e.type === 'snake');
+
+        // Special Enemy Death Behaviors!
+        if (e.type === 'splitter') {
+            // Mitosis Core splits into 2 fast Mini Shards!
+            const hpScale = Math.pow(1.20, this.roomIndex - 1);
+            for (const sgn of [-1, 1]) {
+                const nx = clamp(e.x + sgn * 16, WALL_T + 14, ROOM_W - WALL_T - 14);
+                const ny = clamp(e.y + (Math.random() - 0.5) * 14, WALL_T + 14, ROOM_H - WALL_T - 14);
+                this._createEnemy('minishard', nx, ny, hpScale, 0.1);
+                this.enemies[this.enemies.length - 1].warpTimer = 0.14;
+            }
+        } else if (e.type === 'blackhole') {
+            // Destroying a Gravity Well detonates a shockwave that damages nearby enemies!
+            this.fx.spawnRing(e.x, e.y, 145, '#ff3b7f', 0.42, 4.5);
+            this.fx.spawnText(e.x, e.y - 18, 'COLLAPSE!', '#ff7ee6', 14);
+            this._explodeBlast(e.x, e.y, 130, this.stats.atkPower * 2.1);
+        } else if (e.type === 'snake' && e.segments) {
+            // Shatter all trailing Neon Wyrm segments into glowing sparks!
+            for (const seg of e.segments) {
+                this.fx.spawnBurst(seg.x, seg.y, e.color, 6, 170, 2.5);
+            }
+        }
+
+        // XP Shards (scaled slightly by Combo!) & Red Hearts
+        const comboBonus = 1 + Math.min(0.45, (this.combo - 1) * 0.05);
+        const totalXp = Math.round(e.xp * comboBonus);
+        const shards = e.type === 'minishard' ? 1 : (2 + (e.xp >= 22 ? 1 : 0));
         for (let k = 0; k < shards; k++) {
             const a = Math.random() * Math.PI * 2;
-            this.pickups.push({ x: e.x, y: e.y, vx: Math.cos(a) * 65, vy: Math.sin(a) * 65, kind: 'xp', val: Math.round(e.xp / shards), mag: false });
+            this.pickups.push({ x: e.x, y: e.y, vx: Math.cos(a) * 75, vy: Math.sin(a) * 75, kind: 'xp', val: Math.max(1, Math.round(totalXp / shards)), mag: false });
         }
-        if (Math.random() < 0.14) {
+        if (e.type !== 'minishard' && Math.random() < 0.13) {
             this.pickups.push({ x: e.x, y: e.y, vx: 0, vy: -40, kind: 'heart', val: Math.round(this.player.maxHp * 0.20), mag: false });
         }
 
-        // Super Blaze explosion on death!
         if (e.burnTimer > 0 && this.stats.superBlaze) {
             this._explodeBlast(e.x, e.y, 95, this.stats.atkPower * 1.4);
         }
-        // Super Freeze ice shatter!
         if (e.freezeTimer > 0 && this.stats.superFreeze) {
             for (let k = 0; k < 5; k++) {
                 const a = (k / 5) * Math.PI * 2;
@@ -706,7 +781,6 @@ export class ArcheroSim {
                 });
             }
         }
-        // Pursuit Strike & Meteor on kill!
         if (this.stats.strikes > 0 && Math.random() < 0.45) this._spawnStrike(e.x, e.y);
         if (this.stats.meteors > 0 && Math.random() < 0.35) this._spawnMeteor(e.x, e.y);
     }
@@ -717,27 +791,28 @@ export class ArcheroSim {
         this.enemyLasers.length = 0;
         this.mortarZones.length = 0;
         this.enemies.length = 0;
+        this.grid.applyImpulse(b.x, b.y, 320, 620);
         this.fx.spawnRing(b.x, b.y, 320, '#ffd147', 0.7, 7);
-        this.fx.spawnBurst(b.x, b.y, b.color, 55, 340, 5);
+        this.fx.spawnBurst(b.x, b.y, b.color, 60, 360, 5);
         this.fx.flash('#ffffff', 0.4);
         this.fx.addTrauma(0.85 * this.shakeScale);
         if (this.audio) this.audio.playOverdrive();
 
         for (let k = 0; k < 8; k++) {
             const a = (k / 8) * Math.PI * 2;
-            this.pickups.push({ x: b.x, y: b.y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, kind: 'xp', val: 14, mag: true });
+            this.pickups.push({ x: b.x, y: b.y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, kind: 'xp', val: 15, mag: true });
         }
         this.pickups.push({ x: b.x, y: b.y, vx: 0, vy: 20, kind: 'heart', val: Math.round(this.player.maxHp * 0.35), mag: true });
     }
 
-    // --- AUTONOMOUS ARCHERO-2 ENGINES (ORBS + WEB, STRIKES, METEORS, SPRITES) ---
+    // --- AUTONOMOUS ENGINES (ORBS + WEB, STRIKES, METEORS, DRONES) ---
     _updateAuxEngines(dt) {
         const s = this.stats;
         const p = this.player;
 
         if (this.orbs.length) {
             const orbitR = 64;
-            this.orbAngle += dt * 3.2;
+            this.orbAngle += dt * 3.4;
             const orbDmg = s.atkPower * 1.15;
             for (let i = 0; i < this.orbs.length; i++) {
                 const o = this.orbs[i];
@@ -751,7 +826,7 @@ export class ArcheroSim {
                 for (const t of targets) {
                     if (t.warpTimer > 0 || t.hp <= 0 || o.hitCd.has(t)) continue;
                     if (dist2(o.x, o.y, t.x, t.y) < (t.radius + 12) ** 2) {
-                        o.hitCd.set(t, 0.30);
+                        o.hitCd.set(t, 0.28);
                         this._damageTarget(t, orbDmg, false, o.x, o.y);
                         if (o.elem === 'bolt') this._chainBolt(t, orbDmg * 0.5, 3, 160);
                         if (o.elem === 'blaze') this._applyBlaze(t, orbDmg);
@@ -801,10 +876,7 @@ export class ArcheroSim {
             const tgt = this._closestLivingEnemy(st.x, st.y, 460);
             if (tgt) {
                 const desired = Math.atan2(tgt.y - st.y, tgt.x - st.x);
-                let diff = desired - st.angle;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                st.angle += clamp(diff, -8.5 * dt, 8.5 * dt);
+                st.angle += clamp(angleDiff(desired, st.angle), -8.5 * dt, 8.5 * dt);
             }
             st.x += Math.cos(st.angle) * 520 * dt;
             st.y += Math.sin(st.angle) * 520 * dt;
@@ -849,7 +921,7 @@ export class ArcheroSim {
             }
         }
 
-        // Companion Sprites (attack even while you move!)
+        // Companion Wing Drones
         for (let i = 0; i < this.sprites.length; i++) {
             const sp = this.sprites[i];
             const ang = this.time * 1.9 + (i / Math.max(1, this.sprites.length)) * Math.PI * 2;
@@ -857,7 +929,7 @@ export class ArcheroSim {
             sp.y += (p.y + Math.sin(ang) * 40 - sp.y) * 8 * dt;
             sp.cd -= dt;
             if (sp.cd <= 0 && !this.roomCleared) {
-                const tgt = this._closestLivingEnemy(sp.x, sp.y, 400);
+                const tgt = this._closestLivingEnemy(sp.x, sp.y, 420);
                 if (tgt) {
                     sp.cd = sp.isKing ? 0.55 : 0.78;
                     sp.angle = Math.atan2(tgt.y - sp.y, tgt.x - sp.x);
@@ -917,7 +989,7 @@ export class ArcheroSim {
         return best;
     }
 
-    // --- 5 ULTRA-READABLE 4-BEAT TELEGRAPHED ENEMIES -------------------------
+    // --- 12 DISTINCT GEOMETRY-WARS + DOOM ENEMY AI BEHAVIORS -----------------
     _updateEnemies(dt) {
         const p = this.player;
         const slowRad2 = this.stats.slowField ? 175 * 175 : 0;
@@ -926,6 +998,7 @@ export class ArcheroSim {
             const e = this.enemies[i];
             if (e.warpTimer > 0) { e.warpTimer = Math.max(0, e.warpTimer - dt); continue; }
             e.hitFlash = Math.max(0, e.hitFlash - dt * 6);
+            e.spin += dt * (e.type === 'wanderer' ? 4.2 : e.type === 'weaver' ? 3.0 : 1.8);
             if (e.freezeCd > 0) e.freezeCd = Math.max(0, e.freezeCd - dt);
 
             if (e.burnTimer > 0) {
@@ -934,86 +1007,194 @@ export class ArcheroSim {
             }
             if (e.freezeTimer > 0) {
                 e.freezeTimer = Math.max(0, e.freezeTimer - dt);
-                continue; // Frozen solid — interrupts telegraphs!
+                continue;
             }
 
             const slow = (slowRad2 > 0 && dist2(p.x, p.y, e.x, e.y) < slowRad2) ? 0.65 : 1.0;
             const edt = dt * slow;
             const toP = Math.atan2(p.y - e.y, p.x - e.x);
-            e.stateTimer -= edt;
+            const spd = e.speed * slow;
 
-            if (e.state === 'move') {
-                const spd = e.speed * slow;
-                if (e.type === 'charger') {
-                    e.vx = Math.cos(toP) * spd * 0.7;
-                    e.vy = Math.sin(toP) * spd * 0.7;
-                } else {
-                    e.vx = e.moveDirX * spd;
-                    e.vy = e.moveDirY * spd;
+            // --- SPECIAL CONTINUOUS ARCHETYPES (Geometry Wars classics!) ---
+            if (e.type === 'wanderer') {
+                // Pinwheel: drifts and reflects cleanly off walls/pillars
+                const prevX = e.x, prevY = e.y;
+                e.x += e.moveDirX * spd * dt;
+                e.y += e.moveDirY * spd * dt;
+                resolveCircleObstacles(e, this.obstacles, false);
+                if (Math.abs(e.x - (prevX + e.moveDirX * spd * dt)) > 0.5) e.moveDirX *= -1;
+                if (Math.abs(e.y - (prevY + e.moveDirY * spd * dt)) > 0.5) e.moveDirY *= -1;
+                e.stateTimer -= edt;
+                if (e.stateTimer <= 0) {
+                    e.stateTimer = 1.6 + Math.random() * 1.4;
+                    const a = toP + (Math.random() - 0.5) * 1.4;
+                    e.moveDirX = Math.cos(a); e.moveDirY = Math.sin(a);
                 }
+                e.angle = e.spin;
+            } else if (e.type === 'grunt' || e.type === 'minishard' || e.type === 'splitter') {
+                // Chaser / MiniShard / Splitter: pursues hero relentlessly
+                e.vx = Math.cos(toP) * spd;
+                e.vy = Math.sin(toP) * spd;
                 e.x += e.vx * dt;
                 e.y += e.vy * dt;
                 e.angle = toP;
                 resolveCircleObstacles(e, this.obstacles, false);
-
-                if (e.stateTimer <= 0) {
-                    e.state = 'telegraph';
-                    e.aimAngle = toP;
-                    if (e.type === 'charger') {
-                        e.stateTimer = 0.65;
-                    } else if (e.type === 'sentinel') {
-                        e.stateTimer = 0.95;
-                        const end = raycastSolidWall(e.x, e.y, e.aimAngle, 900, this.obstacles);
-                        e.laserEnd = end;
-                    } else if (e.type === 'mortar') {
-                        e.stateTimer = 0.55;
-                        this.mortarZones.push({ x: p.x, y: p.y, r: 52, timer: 1.05, maxTimer: 1.05, dmg: e.dmg });
-                    } else {
-                        e.stateTimer = 0.58;
+            } else if (e.type === 'weaver') {
+                // Iconic Geometry Wars Green Box: actively dodges your aim line & bullets!
+                let dodgeX = 0, dodgeY = 0;
+                // Dodge incoming bullets
+                for (const b of this.bullets) {
+                    const dx = e.x - b.x, dy = e.y - b.y;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < 120 * 120) {
+                        // Perpendicular sidestep away from bullet velocity
+                        const bLen = Math.max(1, Math.hypot(b.vx, b.vy));
+                        const cross = (dx * b.vy - dy * b.vx);
+                        const side = cross >= 0 ? 1 : -1;
+                        dodgeX += (-b.vy / bLen) * side * 1.8;
+                        dodgeY += (b.vx / bLen) * side * 1.8;
                     }
                 }
-            } else if (e.state === 'telegraph') {
-                e.vx = 0; e.vy = 0;
+                // Dodge player's active aim line
+                const aimCos = Math.cos(p.aimAngle), aimSin = Math.sin(p.aimAngle);
+                const relX = e.x - p.x, relY = e.y - p.y;
+                const proj = relX * aimCos + relY * aimSin;
+                if (proj > 0 && proj < 340) {
+                    const perp = -relX * aimSin + relY * aimCos;
+                    if (Math.abs(perp) < 62) {
+                        const side = perp >= 0 ? 1 : -1;
+                        dodgeX += -aimSin * side * 1.6;
+                        dodgeY += aimCos * side * 1.6;
+                    }
+                }
+                let mx = Math.cos(toP) * 0.85 + dodgeX;
+                let my = Math.sin(toP) * 0.85 + dodgeY;
+                const ml = Math.max(0.01, Math.hypot(mx, my));
+                e.x += (mx / ml) * spd * dt;
+                e.y += (my / ml) * spd * dt;
+                e.angle = e.spin;
+                resolveCircleObstacles(e, this.obstacles, false);
+            } else if (e.type === 'phalanx') {
+                // Shield Phalanx: slowly tracks player with its 120° frontal energy shield
+                e.shieldAngle += clamp(angleDiff(toP, e.shieldAngle), -2.2 * edt, 2.2 * edt);
+                e.angle = e.shieldAngle;
+                e.x += Math.cos(toP) * spd * dt;
+                e.y += Math.sin(toP) * spd * dt;
+                resolveCircleObstacles(e, this.obstacles, false);
+            } else if (e.type === 'blackhole') {
+                // Gravity Well: drifts slowly, warps grid inward, periodically pulses ring hazard!
+                e.x += Math.cos(toP) * spd * dt;
+                e.y += Math.sin(toP) * spd * dt;
+                resolveCircleObstacles(e, this.obstacles, false);
+                if (Math.random() < 0.35) {
+                    this.grid.applyImpulse(e.x, e.y, 130, -55);
+                }
+                e.stateTimer -= edt;
                 if (e.stateTimer <= 0) {
-                    e.state = 'attack';
-                    if (e.type === 'charger') {
-                        e.stateTimer = 0.45;
-                        e.dashVx = Math.cos(e.aimAngle) * 430;
-                        e.dashVy = Math.sin(e.aimAngle) * 430;
-                    } else if (e.type === 'spitter') {
-                        for (const off of [-0.26, 0, 0.26]) {
-                            this._spawnEnemyBullet(e.x, e.y, Math.cos(e.aimAngle + off) * 225, Math.sin(e.aimAngle + off) * 225, 5.5, '#ff9d3b', 0, e.dmg);
+                    e.stateTimer = 2.6;
+                    const n = 6;
+                    for (let k = 0; k < n; k++) {
+                        const a = e.spin + (k / n) * Math.PI * 2;
+                        this._spawnEnemyBullet(e.x, e.y, Math.cos(a) * 165, Math.sin(a) * 165, 5, '#ff47a3', 0, e.dmg);
+                    }
+                }
+            } else if (e.type === 'snake') {
+                // Neon Wyrm: slithers in fast sine wave chasing player, dragging 6 articulated segments!
+                const slither = Math.sin(this.time * 6.5 + i) * 0.72;
+                const desired = toP + slither;
+                e.angle += clamp(angleDiff(desired, e.angle), -4.5 * edt, 4.5 * edt);
+                e.x += Math.cos(e.angle) * spd * dt;
+                e.y += Math.sin(e.angle) * spd * dt;
+                resolveCircleObstacles(e, this.obstacles, false);
+                if (e.segments) {
+                    let prevX = e.x, prevY = e.y;
+                    for (const seg of e.segments) {
+                        const dx = prevX - seg.x, dy = prevY - seg.y;
+                        const d = Math.hypot(dx, dy);
+                        const gap = 12;
+                        if (d > gap) {
+                            seg.x = prevX - (dx / d) * gap;
+                            seg.y = prevY - (dy / d) * gap;
                         }
-                        e.state = 'recover'; e.stateTimer = 0.95;
-                    } else if (e.type === 'bouncer') {
-                        this._spawnEnemyBullet(e.x, e.y, Math.cos(e.aimAngle) * 220, Math.sin(e.aimAngle) * 220, 6.5, '#ffd147', 2, e.dmg);
-                        e.state = 'recover'; e.stateTimer = 1.05;
-                    } else if (e.type === 'sentinel') {
-                        const end = raycastSolidWall(e.x, e.y, e.aimAngle, 900, this.obstacles);
-                        this.enemyLasers.push({ x1: e.x, y1: e.y, x2: end.x, y2: end.y, life: 0.26, maxLife: 0.26, dmg: e.dmg });
-                        e.state = 'recover'; e.stateTimer = 1.15;
-                    } else {
-                        e.state = 'recover'; e.stateTimer = 1.05;
-                    }
-                }
-            } else if (e.state === 'attack') {
-                if (e.type === 'charger') {
-                    const prevX = e.x, prevY = e.y;
-                    e.x += e.dashVx * edt;
-                    e.y += e.dashVy * edt;
-                    resolveCircleObstacles(e, this.obstacles, false);
-                    if (Math.hypot(e.x - prevX, e.y - prevY) < 1.5 || e.stateTimer <= 0) {
-                        e.state = 'recover'; e.stateTimer = 0.85;
+                        if (dist2(p.x, p.y, seg.x, seg.y) < (p.hurtbox + 8) ** 2) {
+                            this._hurtPlayer(e.dmg);
+                        }
+                        prevX = seg.x; prevY = seg.y;
                     }
                 }
             } else {
-                // Recover window — player's clean opening!
-                if (e.stateTimer <= 0) {
-                    e.state = 'move';
-                    e.stateTimer = 0.85 + Math.random() * 0.65;
-                    const randA = Math.random() * Math.PI * 2;
-                    e.moveDirX = Math.cos(randA);
-                    e.moveDirY = Math.sin(randA);
+                // --- 4-BEAT TELEGRAPHED TACTICAL ENEMIES (Charger, Spitter, Mortar, Bouncer, Sentinel) ---
+                e.stateTimer -= edt;
+                if (e.state === 'move') {
+                    if (e.type === 'charger') {
+                        e.vx = Math.cos(toP) * spd * 0.7;
+                        e.vy = Math.sin(toP) * spd * 0.7;
+                    } else {
+                        e.vx = e.moveDirX * spd;
+                        e.vy = e.moveDirY * spd;
+                    }
+                    e.x += e.vx * dt;
+                    e.y += e.vy * dt;
+                    e.angle = toP;
+                    resolveCircleObstacles(e, this.obstacles, false);
+
+                    if (e.stateTimer <= 0) {
+                        e.state = 'telegraph';
+                        e.aimAngle = toP;
+                        if (e.type === 'charger') {
+                            e.stateTimer = 0.62;
+                        } else if (e.type === 'sentinel') {
+                            e.stateTimer = 0.90;
+                            e.laserEnd = raycastSolidWall(e.x, e.y, e.aimAngle, 900, this.obstacles);
+                        } else if (e.type === 'mortar') {
+                            e.stateTimer = 0.55;
+                            this.mortarZones.push({ x: p.x, y: p.y, r: 52, timer: 1.05, maxTimer: 1.05, dmg: e.dmg });
+                        } else {
+                            e.stateTimer = 0.55;
+                        }
+                    }
+                } else if (e.state === 'telegraph') {
+                    e.vx = 0; e.vy = 0;
+                    if (e.stateTimer <= 0) {
+                        e.state = 'attack';
+                        if (e.type === 'charger') {
+                            e.stateTimer = 0.45;
+                            e.dashVx = Math.cos(e.aimAngle) * 440;
+                            e.dashVy = Math.sin(e.aimAngle) * 440;
+                        } else if (e.type === 'spitter') {
+                            for (const off of [-0.26, 0, 0.26]) {
+                                this._spawnEnemyBullet(e.x, e.y, Math.cos(e.aimAngle + off) * 230, Math.sin(e.aimAngle + off) * 230, 5.5, '#ff9d3b', 0, e.dmg);
+                            }
+                            e.state = 'recover'; e.stateTimer = 0.95;
+                        } else if (e.type === 'bouncer') {
+                            this._spawnEnemyBullet(e.x, e.y, Math.cos(e.aimAngle) * 225, Math.sin(e.aimAngle) * 225, 6.5, '#ffd147', 2, e.dmg);
+                            e.state = 'recover'; e.stateTimer = 1.05;
+                        } else if (e.type === 'sentinel') {
+                            const end = raycastSolidWall(e.x, e.y, e.aimAngle, 900, this.obstacles);
+                            this.enemyLasers.push({ x1: e.x, y1: e.y, x2: end.x, y2: end.y, life: 0.26, maxLife: 0.26, dmg: e.dmg });
+                            e.state = 'recover'; e.stateTimer = 1.15;
+                        } else {
+                            e.state = 'recover'; e.stateTimer = 1.0;
+                        }
+                    }
+                } else if (e.state === 'attack') {
+                    if (e.type === 'charger') {
+                        const prevX = e.x, prevY = e.y;
+                        e.x += e.dashVx * edt;
+                        e.y += e.dashVy * edt;
+                        resolveCircleObstacles(e, this.obstacles, false);
+                        if (Math.hypot(e.x - prevX, e.y - prevY) < 1.5 || e.stateTimer <= 0) {
+                            e.state = 'recover'; e.stateTimer = 0.80;
+                        }
+                    }
+                } else {
+                    if (e.stateTimer <= 0) {
+                        e.state = 'move';
+                        e.stateTimer = 0.85 + Math.random() * 0.6;
+                        const randA = Math.random() * Math.PI * 2;
+                        e.moveDirX = Math.cos(randA);
+                        e.moveDirY = Math.sin(randA);
+                    }
                 }
             }
 
@@ -1023,7 +1204,7 @@ export class ArcheroSim {
         }
     }
 
-    // --- 3 TELEGRAPHED MULTI-PHASE BOSSES (Room 5, 10, 15) -------------------
+    // --- 3 MULTI-PHASE BOSSES (Room 5, 10, 15) -------------------------------
     _updateBoss(dt) {
         const b = this.boss, p = this.player;
         b.hitFlash = Math.max(0, b.hitFlash - dt * 6);
@@ -1032,6 +1213,7 @@ export class ArcheroSim {
         if (b.freezeTimer > 0) { b.freezeTimer = Math.max(0, b.freezeTimer - dt); return; }
         if (b.phase === 1 && b.hp / b.maxHp <= 0.5) {
             b.phase = 2;
+            this.grid.applyImpulse(b.x, b.y, 260, 440);
             this.fx.spawnRing(b.x, b.y, 200, '#ff4a68', 0.5, 5);
             this.fx.spawnText(b.x, b.y - b.radius - 14, 'PHASE 2!', '#ff4a68', 18);
             if (this.audio) this.audio.playBossRoar();
@@ -1052,7 +1234,6 @@ export class ArcheroSim {
                 b.aimAngle = toP;
                 b.laserAngle = toP;
                 b.stateTimer = b.phase === 2 ? 0.65 : 0.85;
-                // Boss 1 Mortar pattern pre-places danger rings!
                 if (b.id === 'crimson_warden' && b.patternIdx === 2) {
                     for (let k = 0; k < (b.phase === 2 ? 4 : 3); k++) {
                         const ox = k === 0 ? p.x : clamp(p.x + (Math.random() - 0.5) * 180, 60, ROOM_W - 60);
@@ -1079,7 +1260,6 @@ export class ArcheroSim {
                     }
                 } else if (b.id === 'prism_architect') {
                     if (b.patternIdx === 0) {
-                        // 4-Way Cross Laser Burst!
                         for (let k = 0; k < 4; k++) {
                             const a = b.laserAngle + (k / 4) * Math.PI * 2;
                             const end = raycastSolidWall(b.x, b.y, a, 900, this.obstacles);
@@ -1087,7 +1267,6 @@ export class ArcheroSim {
                         }
                         b.state = 'recover'; b.stateTimer = 0.95;
                     } else if (b.patternIdx === 1) {
-                        // Wall-Bouncing 5-Orb Fan!
                         for (let k = -2; k <= 2; k++) {
                             const a = b.aimAngle + k * 0.28;
                             this._spawnEnemyBullet(b.x, b.y, Math.cos(a) * 215, Math.sin(a) * 215, 6.5, '#ffd147', 2, b.dmg);
@@ -1095,15 +1274,13 @@ export class ArcheroSim {
                         b.state = 'recover'; b.stateTimer = 1.0;
                     } else {
                         if (this.enemies.length < 3) {
-                            this._createEnemy('spitter', 110, 220, 2.2, 0.8);
-                            this._createEnemy('spitter', ROOM_W - 110, 220, 2.2, 0.8);
+                            this._createEnemy('weaver', 110, 220, 2.0, 0.6);
+                            this._createEnemy('weaver', ROOM_W - 110, 220, 2.0, 0.6);
                         }
                         b.state = 'recover'; b.stateTimer = 0.8;
                     }
                 } else {
-                    // OMNIGON EMPEROR (Final Boss!)
                     if (b.patternIdx === 0) {
-                        // Sweeping Curtain Wall with 1 clear gap!
                         const gap = 2 + Math.floor(Math.random() * 4);
                         const px = -Math.sin(b.aimAngle), py = Math.cos(b.aimAngle);
                         for (let k = 0; k < 8; k++) {
@@ -1113,14 +1290,12 @@ export class ArcheroSim {
                         }
                         b.state = 'recover'; b.stateTimer = 0.85;
                     } else if (b.patternIdx === 1) {
-                        // Tri-Laser Lock!
                         for (const off of [-0.35, 0, 0.35]) {
                             const end = raycastSolidWall(b.x, b.y, b.aimAngle + off, 900, this.obstacles);
                             this.enemyLasers.push({ x1: b.x, y1: b.y, x2: end.x, y2: end.y, life: 0.34, maxLife: 0.34, dmg: b.dmg });
                         }
                         b.state = 'recover'; b.stateTimer = 0.9;
                     } else {
-                        // Mortar Ring + Bouncing Orbs!
                         for (let k = 0; k < 3; k++) {
                             this.mortarZones.push({ x: clamp(p.x + (k - 1) * 90, 60, ROOM_W - 60), y: clamp(p.y + (Math.random() - 0.5) * 80, 120, ROOM_H - 70), r: 58, timer: 1.0, maxTimer: 1.0, dmg: b.dmg });
                         }
@@ -1193,6 +1368,7 @@ export class ArcheroSim {
             const mz = this.mortarZones[i];
             mz.timer -= dt;
             if (mz.timer <= 0) {
+                this.grid.applyImpulse(mz.x, mz.y, mz.r * 2.2, 260);
                 this.fx.spawnRing(mz.x, mz.y, mz.r, '#ff4a68', 0.3, 4);
                 this.fx.spawnBurst(mz.x, mz.y, '#ff4a68', 12, 180, 3);
                 if (dist2(p.x, p.y, mz.x, mz.y) <= (mz.r + p.hurtbox) ** 2) {
@@ -1217,6 +1393,7 @@ export class ArcheroSim {
         p.invuln = 0.95;
         if (p.shield > 0) {
             p.shield = 0;
+            this.grid.applyImpulse(p.x, p.y, 160, 280);
             this.fx.spawnRing(p.x, p.y, 110, '#ffd147', 0.38, 4);
             this.fx.spawnText(p.x, p.y - 22, 'SHIELD BLOCKED!', '#ffd147', 14);
             if (this.audio) this.audio.playShieldBreak();
@@ -1224,7 +1401,10 @@ export class ArcheroSim {
         }
 
         this.roomHullLost = true;
+        this.combo = 1;
+        this.comboTimer = 0;
         p.hp -= dmg;
+        this.grid.applyImpulse(p.x, p.y, 180, 340);
         this.fx.flash('#ff3b5c', 0.3);
         this.fx.addTrauma(0.55 * this.shakeScale);
         this.fx.spawnText(p.x, p.y - 22, `-${dmg}`, '#ff527a', 15);
@@ -1236,6 +1416,7 @@ export class ArcheroSim {
                 p.hp = p.maxHp;
                 p.invuln = 2.0;
                 this.enemyBullets.length = 0;
+                this.grid.applyImpulse(p.x, p.y, 260, 500);
                 this.fx.spawnRing(p.x, p.y, 260, '#ffd147', 0.65, 6);
                 this.fx.spawnText(p.x, p.y - 30, 'SECOND WIND!', '#ffd147', 20);
                 if (this.audio) this.audio.playFever();
@@ -1254,18 +1435,18 @@ export class ArcheroSim {
             p.xp -= p.xpNeeded;
             p.level += 1;
             p.xpNeeded = Math.round(p.xpNeeded * 1.24 + 14);
-            this.pendingEvent = { type: 'levelup', title: `LEVEL ${p.level} — PICK 1 SKILL`, roomIndex: this.roomIndex };
+            this.pendingEvent = { type: 'levelup', title: `LEVEL ${p.level} — PICK 1 UPGRADE`, roomIndex: this.roomIndex };
             if (this.audio) this.audio.playFever();
             return;
         }
         for (let i = this.pickups.length - 1; i >= 0; i--) {
             const pk = this.pickups[i];
             const d2 = dist2(p.x, p.y, pk.x, pk.y);
-            if (pk.mag || this.roomCleared || d2 < 95 * 95) {
+            if (pk.mag || this.roomCleared || d2 < 105 * 105) {
                 pk.mag = true;
                 const a = Math.atan2(p.y - pk.y, p.x - pk.x);
-                pk.vx = Math.cos(a) * 620;
-                pk.vy = Math.sin(a) * 620;
+                pk.vx = Math.cos(a) * 640;
+                pk.vy = Math.sin(a) * 640;
             } else {
                 pk.vx *= Math.pow(0.05, dt);
                 pk.vy *= Math.pow(0.05, dt);
@@ -1280,12 +1461,12 @@ export class ArcheroSim {
                     if (this.audio) this.audio.playShopBuy(false);
                 } else {
                     p.xp += pk.val;
-                    if (this.audio) this.audio.playGeom(1.5);
+                    if (this.audio) this.audio.playGeom(this.combo);
                     if (p.xp >= p.xpNeeded && !this.pendingEvent) {
                         p.xp -= p.xpNeeded;
                         p.level += 1;
                         p.xpNeeded = Math.round(p.xpNeeded * 1.24 + 14);
-                        this.pendingEvent = { type: 'levelup', title: `LEVEL ${p.level} — PICK 1 SKILL`, roomIndex: this.roomIndex };
+                        this.pendingEvent = { type: 'levelup', title: `LEVEL ${p.level} — PICK 1 UPGRADE`, roomIndex: this.roomIndex };
                         if (this.audio) this.audio.playFever();
                     }
                 }
@@ -1313,7 +1494,6 @@ export class ArcheroSim {
             }
         }
 
-        // Trigger special Archero-2 Room Providers (Angel / Valkyrie / Devil) once XP vacuum finishes!
         if (this.roomCleared && !this.encounterTriggered && this.pickups.length === 0 && !this.pendingEvent) {
             this.encounterTriggered = true;
             if (this.roomIndex === 4 || this.roomIndex === 9 || this.roomIndex === 14) {
@@ -1325,7 +1505,6 @@ export class ArcheroSim {
             }
         }
 
-        // Walk through the glowing Top Exit Door to enter the next room!
         if (this.doorOpen) {
             this.doorPulse += dt * 4;
             const p = this.player;

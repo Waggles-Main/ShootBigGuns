@@ -1,17 +1,18 @@
-// Shoot Big Guns v4.0 — Main Entry, Input Controller (WASD + Floating One-Thumb Joystick),
-// Live HUD Updates, and In-Arena Popups (Level-Up, Valkyrie, Angel, Devil, Pause, Recap).
+// Shoot Big Guns v5.0 — Main Entry, True Twin-Stick Controls
+// (Touch: RIGHT HALF = MOVE, LEFT HALF = AIM & FIRE; Desktop: WASD + Mouse/Arrows),
+// Live HUD with Combo Multiplier, and In-Arena Upgrade Modals.
 
 import { dailySeed, dailyNumber, newFreeSeed } from './prng.js';
-import { TOTAL_ROOMS, RARITIES, WEAPONS, getSkillDef, rollSkillDraft } from './skills.js';
-import { ArcheroSim } from './sim.js';
-import { ArcheroRenderer } from './renderer.js';
+import { TOTAL_ROOMS, RARITIES, getSkillDef, rollSkillDraft } from './skills.js';
+import { TwinStickSim } from './sim.js';
+import { TwinStickRenderer } from './renderer.js';
 import { SynthAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
-const LS_WEAPON = 'sbg_v4_weapon';
-const LS_SHAKE = 'sbg_v4_shake';
-const LS_VOL = 'sbg_v4_vol';
+const LS_SHAKE = 'sbg_v5_shake';
+const LS_VOL = 'sbg_v5_vol';
+const LS_SWAP_STICKS = 'sbg_v5_swap_sticks';
 
 const isDev = new URLSearchParams(window.location.search).get('dev') === '1';
 
@@ -22,12 +23,12 @@ if (!Number.isNaN(savedVol) && localStorage.getItem(LS_VOL) !== null) audio.setV
 let shakeScale = localStorage.getItem(LS_SHAKE) !== null ? Number(localStorage.getItem(LS_SHAKE)) : 1.0;
 if (Number.isNaN(shakeScale)) shakeScale = 1.0;
 
-let selectedWeaponId = localStorage.getItem(LS_WEAPON) || 'beam_staff';
-if (!WEAPONS.some(w => w.id === selectedWeaponId)) selectedWeaponId = 'beam_staff';
+// Default STRICTLY per user spec: RIGHT side = Move, LEFT side = Aim & Fire!
+let swapSticks = localStorage.getItem(LS_SWAP_STICKS) === '1';
 
 const canvas = $('game-canvas');
-const renderer = new ArcheroRenderer(canvas);
-const sim = new ArcheroSim({ audio, shakeScale });
+const renderer = new TwinStickRenderer(canvas);
+const sim = new TwinStickSim({ audio, shakeScale });
 
 let appMode = 'title'; // 'title' | 'playing' | 'paused'
 let isDailyRun = false;
@@ -36,33 +37,75 @@ let activeEventRef = null;
 let currentDraftCards = [];
 let lastSkillKey = '';
 
-// --- INPUT STATE (Instant Zero-Drift Stop-to-Shoot!) -------------------------
+// --- TWIN-STICK INPUT STATE --------------------------------------------------
 const keys = new Set();
-const touch = {
+const mouse = {
     active: false,
-    pointerId: null,
-    ox: 0, oy: 0,
-    kx: 0, ky: 0,
-    mx: 0, my: 0,
-    maxR: 56,
+    down: false,
+    worldX: sim.player.x,
+    worldY: sim.player.y - 100,
+    autoFire: false,
+};
+
+function makeStick() {
+    return { active: false, pointerId: null, ox: 0, oy: 0, kx: 0, ky: 0, dx: 0, dy: 0, maxR: 54 };
+}
+
+const sticks = {
+    move: makeStick(),
+    aim: makeStick(),
 };
 
 function clearInputs() {
     keys.clear();
-    touch.active = false;
-    touch.pointerId = null;
-    touch.mx = 0;
-    touch.my = 0;
+    mouse.down = false;
+    for (const st of [sticks.move, sticks.aim]) {
+        st.active = false;
+        st.pointerId = null;
+        st.dx = 0;
+        st.dy = 0;
+    }
 }
 
-function readMoveInput() {
-    if (touch.active) return { moveX: touch.mx, moveY: touch.my };
-    let mx = 0, my = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
-    return { moveX: mx, moveY: my };
+function readTwinStickInput() {
+    // 1. Movement: Touch Move Stick (Right half by default) OR WASD
+    let moveX = 0, moveY = 0;
+    if (sticks.move.active) {
+        moveX = sticks.move.dx;
+        moveY = sticks.move.dy;
+    } else {
+        if (keys.has('KeyA')) moveX -= 1;
+        if (keys.has('KeyD')) moveX += 1;
+        if (keys.has('KeyW')) moveY -= 1;
+        if (keys.has('KeyS')) moveY += 1;
+    }
+
+    // 2. Aim & Fire: Touch Aim Stick (Left half by default) OR Arrow Keys OR Mouse
+    let aimX = 0, aimY = 0, firing = false;
+
+    if (sticks.aim.active) {
+        aimX = sticks.aim.dx;
+        aimY = sticks.aim.dy;
+        firing = Math.hypot(aimX, aimY) > 0.14;
+    } else {
+        let kx = 0, ky = 0;
+        if (keys.has('ArrowLeft')) kx -= 1;
+        if (keys.has('ArrowRight')) kx += 1;
+        if (keys.has('ArrowUp')) ky -= 1;
+        if (keys.has('ArrowDown')) ky += 1;
+
+        if (kx !== 0 || ky !== 0) {
+            aimX = kx;
+            aimY = ky;
+            firing = true;
+        } else if (mouse.active) {
+            aimX = mouse.worldX - sim.player.x;
+            aimY = mouse.worldY - sim.player.y;
+            firing = mouse.down || mouse.autoFire || keys.has('Space');
+        }
+    }
+
+    return { moveX, moveY, aimX, aimY, firing };
 }
 
 window.addEventListener('keydown', (e) => {
@@ -70,14 +113,14 @@ window.addEventListener('keydown', (e) => {
         e.preventDefault();
     }
     if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (appMode === 'playing' && !sim.pendingEvent && !sim.over) {
-            openPauseModal();
-        } else if (appMode === 'paused') {
-            closePauseModal();
-        }
+        if (appMode === 'playing' && !sim.pendingEvent && !sim.over) openPauseModal();
+        else if (appMode === 'paused') closePauseModal();
         return;
     }
-    // 1 / 2 / 3 quick-pick for 3-card skill drafts!
+    if (e.code === 'KeyF' && appMode === 'playing') {
+        mouse.autoFire = !mouse.autoFire;
+        return;
+    }
     if (appMode === 'playing' && sim.pendingEvent && currentDraftCards.length) {
         if (e.code === 'Digit1' && currentDraftCards[0]) { currentDraftCards[0].click(); return; }
         if (e.code === 'Digit2' && currentDraftCards[1]) { currentDraftCards[1].click(); return; }
@@ -93,78 +136,106 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', clearInputs);
 window.addEventListener('resize', () => renderer.resize());
 
-// Floating One-Thumb Joystick anywhere on Canvas (Mobile Touch & Mouse Drag)
+// --- MULTI-TOUCH DUAL VIRTUAL JOYSTICKS + DESKTOP MOUSE AIM -----------------
+// Default: RIGHT half of screen = MOVE, LEFT half of screen = AIM & FIRE!
+function stickRoleForX(clientX) {
+    const isRight = clientX >= window.innerWidth * 0.5;
+    if (swapSticks) return isRight ? 'aim' : 'move';
+    return isRight ? 'move' : 'aim';
+}
+
+function updateStickDrag(st, clientX, clientY) {
+    const dx = clientX - st.ox;
+    const dy = clientY - st.oy;
+    const dist = Math.hypot(dx, dy);
+    const dead = 6;
+    if (dist <= dead) {
+        st.kx = st.ox;
+        st.ky = st.oy;
+        st.dx = 0;
+        st.dy = 0;
+    } else {
+        const clamped = Math.min(dist, st.maxR);
+        const ang = Math.atan2(dy, dx);
+        st.kx = st.ox + Math.cos(ang) * clamped;
+        st.ky = st.oy + Math.sin(ang) * clamped;
+        const mag = Math.min(1, (dist - dead) / (st.maxR - dead));
+        st.dx = Math.cos(ang) * mag;
+        st.dy = Math.sin(ang) * mag;
+    }
+}
+
+canvas.addEventListener('touchstart', (e) => {
+    if (appMode === 'playing' && !sim.pendingEvent && !sim.over) e.preventDefault();
+}, { passive: false });
+
 canvas.addEventListener('pointerdown', (e) => {
     if (appMode !== 'playing' || sim.pendingEvent || sim.over) return;
     audio.unlock();
-    canvas.setPointerCapture(e.pointerId);
-    touch.active = true;
-    touch.pointerId = e.pointerId;
-    touch.ox = e.clientX;
-    touch.oy = e.clientY;
-    touch.kx = e.clientX;
-    touch.ky = e.clientY;
-    touch.mx = 0;
-    touch.my = 0;
+
+    if (e.pointerType === 'mouse') {
+        mouse.active = true;
+        mouse.down = true;
+        const w = renderer.screenToWorld(e.clientX, e.clientY);
+        mouse.worldX = w.x;
+        mouse.worldY = w.y;
+        return;
+    }
+
+    // Touch / Pen: Independent dual-stick tracking (Right = Move, Left = Aim by default)
+    const role = stickRoleForX(e.clientX);
+    const st = sticks[role];
+    if (st.active) return; // already claimed by another finger
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* iOS Safari fallback via window listeners */ }
+    st.active = true;
+    st.pointerId = e.pointerId;
+    st.ox = e.clientX;
+    st.oy = e.clientY;
+    st.kx = e.clientX;
+    st.ky = e.clientY;
+    st.dx = 0;
+    st.dy = 0;
 });
 
-canvas.addEventListener('pointermove', (e) => {
-    if (!touch.active || e.pointerId !== touch.pointerId) return;
-    const dx = e.clientX - touch.ox;
-    const dy = e.clientY - touch.oy;
-    const dist = Math.hypot(dx, dy);
-    const dead = 7;
-    if (dist <= dead) {
-        touch.kx = touch.ox;
-        touch.ky = touch.oy;
-        touch.mx = 0;
-        touch.my = 0;
-    } else {
-        const clamped = Math.min(dist, touch.maxR);
-        const ang = Math.atan2(dy, dx);
-        touch.kx = touch.ox + Math.cos(ang) * clamped;
-        touch.ky = touch.oy + Math.sin(ang) * clamped;
-        const mag = Math.min(1, (dist - dead) / (touch.maxR - dead));
-        touch.mx = Math.cos(ang) * mag;
-        touch.my = Math.sin(ang) * mag;
+window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') {
+        mouse.active = true;
+        const w = renderer.screenToWorld(e.clientX, e.clientY);
+        mouse.worldX = w.x;
+        mouse.worldY = w.y;
+        return;
+    }
+    if (sticks.move.active && sticks.move.pointerId === e.pointerId) {
+        updateStickDrag(sticks.move, e.clientX, e.clientY);
+    } else if (sticks.aim.active && sticks.aim.pointerId === e.pointerId) {
+        updateStickDrag(sticks.aim, e.clientX, e.clientY);
     }
 });
 
-function releaseTouch(e) {
-    if (!touch.active || (e && e.pointerId !== touch.pointerId)) return;
-    touch.active = false;
-    touch.pointerId = null;
-    touch.mx = 0;
-    touch.my = 0;
+function releasePointer(e) {
+    if (e.pointerType === 'mouse') {
+        mouse.down = false;
+        return;
+    }
+    for (const st of [sticks.move, sticks.aim]) {
+        if (st.active && st.pointerId === e.pointerId) {
+            st.active = false;
+            st.pointerId = null;
+            st.dx = 0;
+            st.dy = 0;
+        }
+    }
 }
 
-canvas.addEventListener('pointerup', releaseTouch);
-canvas.addEventListener('pointercancel', releaseTouch);
+window.addEventListener('pointerup', releasePointer);
+window.addEventListener('pointercancel', releasePointer);
 
-// --- TITLE SCREEN & WEAPON PICKER --------------------------------------------
-function renderWeaponPicker() {
-    const grid = $('weapon-grid');
-    grid.innerHTML = '';
-    for (const w of WEAPONS) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `weapon-card${w.id === selectedWeaponId ? ' selected' : ''}`;
-        btn.style.setProperty('--w-color', w.color);
-        btn.innerHTML = `
-            <div class="w-icon">${w.icon}</div>
-            <div class="weapon-card-text">
-                <div class="w-name">${w.name}</div>
-                <div class="w-tag">${w.tagline}</div>
-            </div>
-        `;
-        btn.addEventListener('click', () => {
-            audio.unlock();
-            selectedWeaponId = w.id;
-            localStorage.setItem(LS_WEAPON, w.id);
-            renderWeaponPicker();
-        });
-        grid.appendChild(btn);
-    }
+// --- RUN LIFECYCLE -----------------------------------------------------------
+function syncZoneLabels() {
+    $('zone-left-lbl').textContent = swapSticks ? '✥ LEFT: MOVE' : '⌖ LEFT: AIM & FIRE';
+    $('zone-right-lbl').textContent = swapSticks ? '⌖ RIGHT: AIM & FIRE' : '✥ RIGHT: MOVE';
+    $('zone-left-lbl').className = `zone-pill ${swapSticks ? 'zone-move' : 'zone-aim'}`;
+    $('zone-right-lbl').className = `zone-pill ${swapSticks ? 'zone-aim' : 'zone-move'}`;
 }
 
 function startRun(daily = false) {
@@ -177,8 +248,9 @@ function startRun(daily = false) {
 
     const seed = daily ? dailySeed() : newFreeSeed();
     sim.shakeScale = shakeScale;
-    sim.resetRun({ seed, weaponId: selectedWeaponId });
+    sim.resetRun({ seed });
 
+    syncZoneLabels();
     $('screen-title').classList.add('hidden');
     $('modal-overlay').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -219,11 +291,11 @@ function handlePendingEvent(ev) {
         const isValk = ev.type === 'valkyrie';
         const mode = isValk ? 'valkyrie' : 'levelup';
         const cards = rollSkillDraft(sim.seed, `${ev.roomIndex || sim.roomIndex}-${draftSerial}`, sim.roomIndex, sim.skills, mode);
-        const kicker = isValk ? '⚔ VALKYRIE BLESSING — HIGH-TIER SKILL' : '⚡ LEVEL UP';
-        const title = ev.title || (isValk ? 'CHOOSE VALKYRIE POWER' : 'PICK 1 SKILL');
+        const kicker = isValk ? '⚔ VALKYRIE BLESSING — HIGH-TIER UPGRADE' : '⚡ LEVEL UP';
+        const title = ev.title || (isValk ? 'CHOOSE VALKYRIE POWER' : 'PICK 1 UPGRADE');
         const sub = isValk
-            ? 'Valkyrie grants an elevated Rare/Epic/Legendary skill to power your build!'
-            : 'Tap a skill (or press 1 / 2 / 3) to equip immediately.';
+            ? 'Valkyrie grants an elevated Rare/Epic/Legendary upgrade!'
+            : 'Tap an upgrade (or press 1 / 2 / 3) to install immediately.';
 
         const box = showModal(`
             <div class="modal-kicker">${kicker}</div>
@@ -270,14 +342,14 @@ function handlePendingEvent(ev) {
         const box = showModal(`
             <div class="modal-kicker">✦ ANGEL SANCTUARY · PRE-BOSS REST</div>
             <div class="modal-title">CHOOSE A BLESSING</div>
-            <div class="modal-sub">A Boss guards the next room. Restore your hull or sharpen your weapon!</div>
+            <div class="modal-sub">A Boss guards the next room. Repair your hull or overclock your weapons!</div>
             <div class="draft-grid" id="angel-grid"></div>
         `);
         const grid = box.querySelector('#angel-grid');
         const opts = [
-            { id: 'heal', color: '#52ffb8', badge: 'RECOVERY', icon: '💚', name: 'Restore Vitality', arrows: `+${healAmt} HP (45%)`, desc: `Heal ${healAmt} HP before entering the Boss Chamber.` },
-            { id: 'atk',  color: '#ff9d3b', badge: 'OFFENSE',  icon: '⚔', name: "Warrior's Power",  arrows: 'ATK PWR +22%',      desc: 'Boost global Attack Power for Weapon, Elements & Aux.' },
-            { id: 'aspd', color: '#57f2ff', badge: 'TEMPO',    icon: '⏩', name: 'Swift Hands',      arrows: 'ATK SPD +22%',      desc: 'Faster stutter-step shots and quicker bursts.' },
+            { id: 'heal', color: '#52ffb8', badge: 'RECOVERY', icon: '💚', name: 'Hull Repair',    arrows: `+${healAmt} HP (45%)`, desc: `Restore ${healAmt} HP before entering the Boss Chamber.` },
+            { id: 'atk',  color: '#ff9d3b', badge: 'OFFENSE',  icon: '⚔',  name: 'Caliber Boost',  arrows: 'ATK PWR +22%',      desc: 'Amplifies Main Gun, Elements, Orbs, Blades & Meteors.' },
+            { id: 'aspd', color: '#57f2ff', badge: 'TEMPO',    icon: '⏩', name: 'Rapid Cyclers',  arrows: 'FIRE RATE +22%',    desc: 'Faster twin-stick stream and denser neon fire.' },
         ];
         currentDraftCards = [];
         for (const o of opts) {
@@ -315,7 +387,7 @@ function handlePendingEvent(ev) {
         const box = showModal(`
             <div class="modal-kicker" style="color:#c06bff;">😈 DEVIL'S BARGAIN</div>
             <div class="modal-title">POWER FOR BLOOD</div>
-            <div class="modal-sub">Claim a rare high-tier skill early — in exchange for <strong>-20% Max HP (-${hpCost} HP)</strong>.</div>
+            <div class="modal-sub">Claim a rare high-tier upgrade early — for <strong>-20% Max HP (-${hpCost} HP)</strong>.</div>
             <div class="devil-offer-wrap">
                 <div class="draft-card" style="--rarity-color:${rar.color}; cursor:default;">
                     <div class="draft-icon">${offer.icon}</div>
@@ -361,7 +433,7 @@ function handlePendingEvent(ev) {
         const box = showModal(`
             <div class="modal-kicker" style="color:${won ? '#52ffb8' : '#ff4a68'};">${won ? '🏆 RUN CONQUERED' : '☠ HULL SHATTERED'}</div>
             <div class="modal-title">${won ? 'ALL 15 ROOMS CLEARED!' : `FALLEN IN ROOM ${sim.roomIndex} / ${TOTAL_ROOMS}`}</div>
-            <div class="modal-sub">${sim.stats.weapon.name} · ${isDailyRun ? `Daily #${dailyNumber()}` : 'Free Run'}</div>
+            <div class="modal-sub">${isDailyRun ? `Daily #${dailyNumber()}` : 'Free Run'} · Peak Combo ×${sim.maxCombo}</div>
             <div class="recap-stats">
                 <div class="stat-tile"><div class="stat-val">${sim.roomsCleared} / ${TOTAL_ROOMS}</div><div class="stat-lbl">Rooms Cleared</div></div>
                 <div class="stat-tile"><div class="stat-val">LV ${sim.player.level}</div><div class="stat-lbl">Level Reached</div></div>
@@ -384,7 +456,7 @@ function openPauseModal() {
     const box = showModal(`
         <div class="modal-kicker">PAUSED</div>
         <div class="modal-title">ROOM ${sim.roomIndex} / ${TOTAL_ROOMS}</div>
-        <div class="modal-sub">${sim.roomName} · ${sim.stats.weapon.name}</div>
+        <div class="modal-sub">${sim.roomName} · Combo ×${sim.combo}</div>
         <div class="setting-row">
             <span>SFX Volume</span>
             <input type="range" id="set-vol" min="0" max="1" step="0.05" value="${audio.volume}">
@@ -392,6 +464,10 @@ function openPauseModal() {
         <div class="setting-row">
             <span>Screen Shake</span>
             <input type="range" id="set-shake" min="0" max="1" step="0.1" value="${shakeScale}">
+        </div>
+        <div class="setting-row">
+            <span>Swap Touch Sides (Default: Right=Move, Left=Aim)</span>
+            <input type="checkbox" id="set-swap" ${swapSticks ? 'checked' : ''}>
         </div>
         <div class="modal-btn-row">
             <button class="btn-primary" id="pause-resume">▶ RESUME</button>
@@ -409,6 +485,11 @@ function openPauseModal() {
         sim.shakeScale = shakeScale;
         localStorage.setItem(LS_SHAKE, String(shakeScale));
     });
+    box.querySelector('#set-swap').addEventListener('change', (e) => {
+        swapSticks = e.target.checked;
+        localStorage.setItem(LS_SWAP_STICKS, swapSticks ? '1' : '0');
+        syncZoneLabels();
+    });
     box.querySelector('#pause-resume').addEventListener('click', closePauseModal);
     box.querySelector('#pause-restart').addEventListener('click', () => startRun(isDailyRun));
     box.querySelector('#pause-menu').addEventListener('click', returnToTitle);
@@ -421,13 +502,13 @@ function closePauseModal() {
 
 function openHowToModal() {
     const box = showModal(`
-        <div class="modal-kicker">HOW TO PLAY</div>
-        <div class="modal-title">STOP-TO-SHOOT TACTICS</div>
+        <div class="modal-kicker">TWIN-STICK CONTROLS</div>
+        <div class="modal-title">HOW TO PLAY</div>
         <div class="howto-list">
-            <div class="howto-item"><strong>1. Move to Dodge · Stop to Fire:</strong> Use <code>WASD</code> / Arrow keys (or drag anywhere with one thumb). While moving you focus on dodging. Release movement to snap-aim the nearest visible enemy and fire!</div>
-            <div class="howto-item"><strong>2. Solid Cover vs. Neon Pits:</strong> Solid raised pillars block enemy lasers &amp; bullets (and reflect <em>Bounce Wall</em>!). Recessed striped pits block walking, but shots fly right over them.</div>
-            <div class="howto-item"><strong>3. Read Telegraphs:</strong> Red dash lines = Charger lunge. Flashing red laser sights = duck behind cover! Filling red floor circles = step out before impact.</div>
-            <div class="howto-item"><strong>4. Clear &amp; Advance:</strong> Defeat all foes to vacuum XP shards &amp; open the glowing green top Exit Door. Conquer 15 rooms &amp; 3 Bosses!</div>
+            <div class="howto-item"><strong>Touch (Dual Stick):</strong> Drag the <strong>RIGHT half</strong> of the screen to MOVE &amp; dodge. Drag the <strong>LEFT half</strong> of the screen to AIM 360° &amp; SHOOT!</div>
+            <div class="howto-item"><strong>Desktop:</strong> Move with <code>WASD</code>. Aim &amp; shoot with <strong>Mouse + Left-Click</strong> (press <code>F</code> to toggle Auto-Fire) OR classic twin-stick <strong>Arrow Keys</strong>!</div>
+            <div class="howto-item"><strong>12 Enemy Types:</strong> Green <em>Weavers</em> dodge your aim; <em>Shield Phalanx</em> blocks frontal shots (flank or bounce behind!); <em>Gravity Wells</em> pull you in &amp; detonate on kill; <em>Mitosis Cores</em> split into fast shards; <em>Neon Wyrms</em> slither across lanes!</div>
+            <div class="howto-item"><strong>Start Raw, Scale Wild:</strong> You begin with zero powers. Chain kills for Combo bonus XP, clear all foes, and walk through the glowing green Top Exit Door!</div>
         </div>
         <div class="modal-btn-row">
             <button class="btn-primary" id="how-close">GOT IT</button>
@@ -439,7 +520,7 @@ function openHowToModal() {
 function openTitleSettingsModal() {
     const box = showModal(`
         <div class="modal-kicker">SETTINGS</div>
-        <div class="modal-title">AUDIO &amp; DISPLAY</div>
+        <div class="modal-title">AUDIO &amp; CONTROLS</div>
         <div class="setting-row">
             <span>SFX Volume</span>
             <input type="range" id="t-vol" min="0" max="1" step="0.05" value="${audio.volume}">
@@ -447,6 +528,10 @@ function openTitleSettingsModal() {
         <div class="setting-row">
             <span>Screen Shake</span>
             <input type="range" id="t-shake" min="0" max="1" step="0.1" value="${shakeScale}">
+        </div>
+        <div class="setting-row">
+            <span>Swap Touch Sides (Default: Right=Move, Left=Aim)</span>
+            <input type="checkbox" id="t-swap" ${swapSticks ? 'checked' : ''}>
         </div>
         <div class="modal-btn-row">
             <button class="btn-primary" id="t-close">DONE</button>
@@ -462,6 +547,11 @@ function openTitleSettingsModal() {
         sim.shakeScale = shakeScale;
         localStorage.setItem(LS_SHAKE, String(shakeScale));
     });
+    box.querySelector('#t-swap').addEventListener('change', (e) => {
+        swapSticks = e.target.checked;
+        localStorage.setItem(LS_SWAP_STICKS, swapSticks ? '1' : '0');
+        syncZoneLabels();
+    });
     box.querySelector('#t-close').addEventListener('click', closeModal);
 }
 
@@ -472,6 +562,14 @@ function updateHud(forceSkills = false) {
         ? `BOSS ${sim.roomIndex}/${TOTAL_ROOMS}`
         : `ROOM ${sim.roomIndex}/${TOTAL_ROOMS}`;
     $('hud-room-name').textContent = sim.roomName;
+
+    const comboEl = $('hud-combo');
+    if (sim.combo > 1) {
+        comboEl.textContent = `×${sim.combo}`;
+        comboEl.classList.remove('hidden');
+    } else {
+        comboEl.classList.add('hidden');
+    }
 
     const hpRatio = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
     const hpFill = $('hud-hp-fill');
@@ -485,7 +583,6 @@ function updateHud(forceSkills = false) {
     const xpPct = Math.max(0, Math.min(100, (p.xp / Math.max(1, p.xpNeeded)) * 100));
     $('hud-xp-fill').style.width = `${xpPct.toFixed(1)}%`;
 
-    // Boss bar
     const bossBar = $('boss-bar');
     if (sim.boss && sim.boss.hp > 0) {
         bossBar.classList.remove('hidden');
@@ -496,25 +593,26 @@ function updateHud(forceSkills = false) {
         bossBar.classList.add('hidden');
     }
 
-    // Subtle contextual hint (Room 1 intro or Door Open!)
     const hint = $('stance-hint');
+    const guides = $('touch-guides');
     if (sim.doorOpen && !sim.pendingEvent && !sim.over) {
-        hint.textContent = '▲ WALK THROUGH TOP EXIT DOOR ▲';
+        hint.textContent = '▲ FLY THROUGH TOP EXIT DOOR ▲';
         hint.classList.remove('hidden');
-    } else if (sim.roomIndex === 1 && sim.time < 6.5 && !sim.pendingEvent && !sim.roomCleared) {
-        hint.textContent = 'MOVE = DODGE · STOP MOVING = AUTO-SHOOT';
-        hint.classList.remove('hidden');
+        guides.classList.add('hidden');
+    } else if (sim.roomIndex === 1 && sim.time < 6.0 && !sim.pendingEvent && !sim.roomCleared) {
+        hint.classList.add('hidden');
+        guides.classList.remove('hidden');
     } else {
         hint.classList.add('hidden');
+        guides.classList.add('hidden');
     }
 
-    // Compact bottom skill strip (rebuild only on change)
     const skKey = sim.skillOrder.map(id => `${id}:${sim.skills[id]}`).join(',');
     if (forceSkills || skKey !== lastSkillKey) {
         lastSkillKey = skKey;
         const strip = $('skill-strip');
         if (!sim.skillOrder.length) {
-            strip.innerHTML = `<span class="skill-strip-empty">${sim.stats.weapon.icon} ${sim.stats.weapon.name} · Clear rooms &amp; level up to stack skills</span>`;
+            strip.innerHTML = `<span class="skill-strip-empty">RAW MK-I SHIP · Slay enemies &amp; level up to unlock upgrades</span>`;
         } else {
             strip.innerHTML = sim.skillOrder.map(id => {
                 const sk = getSkillDef(id);
@@ -529,7 +627,7 @@ function updateHud(forceSkills = false) {
 
 // --- BUTTON WIRING -----------------------------------------------------------
 $('btn-daily').textContent = `★ DAILY #${dailyNumber()}`;
-renderWeaponPicker();
+syncZoneLabels();
 
 $('btn-play').addEventListener('click', () => startRun(false));
 $('btn-daily').addEventListener('click', () => startRun(true));
@@ -563,7 +661,7 @@ if (isDev) {
             updateHud(true);
         }
     });
-    window.__SBG__ = { sim, renderer };
+    window.__SBG__ = { sim, renderer, sticks };
 }
 
 // --- MAIN 60HZ LOOP ----------------------------------------------------------
@@ -576,11 +674,11 @@ function loop(now) {
         if (sim.pendingEvent && sim.pendingEvent !== activeEventRef) {
             handlePendingEvent(sim.pendingEvent);
         }
-        sim.step(dt, readMoveInput());
+        sim.step(dt, readTwinStickInput());
         updateHud(false);
     }
 
-    renderer.render(sim, appMode === 'playing' && !sim.pendingEvent ? touch : null);
+    renderer.render(sim, appMode === 'playing' && !sim.pendingEvent ? sticks : null);
     requestAnimationFrame(loop);
 }
 
