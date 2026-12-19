@@ -3,364 +3,95 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#060a10">
-    <title>SHOOT BIG GUNS — 3×3 Modular Neon Roguelite</title>
-    <link rel="icon" type="image/svg+xml" href="icon.svg">
-    <link rel="manifest" href="manifest.json">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=3.0.0">
+    <title>SHOOT BIG GUNS — Stop-to-Shoot Neon Roguelike</title>
+    <meta name="description" content="Stop-to-shoot vertical dungeon roguelike. Dodge enemy telegraphs, plant your feet to fire, stack Archero-2 skill combos, and conquer 15 rooms & 3 bosses.">
+    <meta name="theme-color" content="#050812">
+    <link rel="icon" type="image/svg+xml" href="icon.svg?v=4.0.0">
+    <link rel="manifest" href="manifest.json?v=4.0.0">
+    <link rel="stylesheet" href="styles.css?v=4.0.0">
 </head>
 <body>
-    <!-- LIVE FULLSCREEN ARENA CANVAS -->
-    <canvas id="arena-canvas" aria-label="Shoot Big Guns Arena"></canvas>
+    <canvas id="game-canvas" aria-label="Shoot Big Guns Arena"></canvas>
 
-    <!-- TOAST LAYER -->
-    <div id="toast-container" aria-live="polite"></div>
-
-    <!-- =================================================================== -->
-    <!-- 1. TITLE SCREEN                                                     -->
-    <!-- =================================================================== -->
-    <section id="screen-title" class="screen overlay-screen active" aria-label="Main Menu">
-        <div class="title-shell">
-            <header class="title-hero">
-                <div class="eyebrow">3×3 TACTICAL RIG · ARCHERO-2 DRAFT · GEOMETRY WARS ARENA</div>
-                <h1 class="game-logo">SHOOT <span class="accent-cyan">BIG</span> <span class="accent-gold">GUNS</span></h1>
-                <p class="tagline">Draft Gun, Ship &amp; Swarm cards into your 3×3 Rig. Align matching tags vertically to evolve synergies. Make Devil deals. Break the game by Act 3.</p>
-            </header>
-
-            <div class="title-actions">
-                <button id="btn-continue" class="btn btn-mint btn-lg hidden">
-                    <span>▶ CONTINUE RUN</span>
-                    <span id="continue-meta" class="btn-sub">Act 1-2</span>
-                </button>
-                <div class="action-row">
-                    <button id="btn-daily" class="btn btn-gold btn-lg">
-                        <span id="daily-label">★ DAILY RUN #1</span>
-                        <span id="daily-sub" class="btn-sub">Shared Seed · 1st Clear Ranks</span>
-                    </button>
-                    <button id="btn-free" class="btn btn-cyan btn-lg">
-                        <span>⚡ FREE PLAY</span>
-                        <span class="btn-sub">Fresh Seed · &lt;15 Min Run</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="title-panels">
-                <div class="panel">
-                    <div class="panel-head">
-                        <h2>SHIP CHASSIS</h2>
-                        <span class="cog-pill" id="title-cogs">⚙ 0 COGS</span>
-                    </div>
-                    <div id="chassis-grid" class="chassis-grid"></div>
-                </div>
-
-                <div class="panel">
-                    <div class="panel-head">
-                        <h2>ASCENSION TIER</h2>
-                        <span id="asc-badge" class="badge badge-cyan">TIER 1 · CADET</span>
-                    </div>
-                    <div id="asc-pills" class="asc-pills"></div>
-                    <p id="asc-desc" class="muted-sm">Standard Archero-2 curve. Full Hull heal after Bosses.</p>
-                </div>
-            </div>
-
-            <footer class="title-footer">
-                <button id="btn-foundry" class="btn btn-ghost">⚙ FOUNDRY TREE <span id="foundry-spent" class="pill-mini">0/20</span></button>
-                <button id="btn-howto" class="btn btn-ghost">? HOW TO PLAY</button>
-                <button id="btn-settings-title" class="btn btn-ghost">☰ SETTINGS</button>
-            </footer>
-        </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- 2. LIVE COMBAT HUD                                                  -->
-    <!-- =================================================================== -->
-    <section id="screen-combat" class="screen hud-screen" aria-label="Combat HUD">
+    <!-- IN-ARENA COMBAT HUD -->
+    <div id="hud" class="hidden" aria-live="polite">
         <div class="hud-top">
-            <div class="hud-group hud-left">
-                <div class="hud-chip wave-chip">
-                    <span id="hud-wave">ACT 1-1</span>
-                    <span id="hud-curse-pip" class="curse-pip hidden">😈 CURSE</span>
-                </div>
-                <div class="hud-chip hull-chip" aria-label="Hull and Shield">
-                    <span id="hud-hull">♥♥♥</span>
-                    <span id="hud-shield" class="shield-pip ready" title="Kinetic Shield">◈</span>
-                </div>
+            <div class="hud-room">
+                <span class="hud-room-num" id="hud-room-num">ROOM 1/15</span>
+                <span class="hud-room-name" id="hud-room-name">Four Pillars</span>
             </div>
 
-            <div class="hud-center">
-                <div id="hud-timer-wrap" class="timer-block">
-                    <div id="hud-timer" class="mono-xl">30.0</div>
-                    <div id="hud-quota" class="quota-sub">KILLS 0 / 32</div>
+            <div class="hud-bars">
+                <div class="hp-wrap">
+                    <div class="hp-fill" id="hud-hp-fill"></div>
+                    <span class="hp-text" id="hud-hp-text">120 / 120</span>
+                    <span class="shield-pip hidden" id="hud-shield-pip" title="Sacred Shield active">🛡</span>
                 </div>
-                <div id="hud-boss-bar" class="boss-bar hidden">
-                    <div class="boss-bar-head">
-                        <span id="hud-boss-name">THE PRISM WARDEN</span>
-                        <span id="hud-boss-hp" class="mono">4200 / 4200</span>
-                    </div>
-                    <div class="progress-track">
-                        <div id="hud-boss-fill" class="progress-fill boss-fill"></div>
+                <div class="xp-row">
+                    <span class="lv-badge" id="hud-lv">LV 1</span>
+                    <div class="xp-track">
+                        <div class="xp-fill" id="hud-xp-fill"></div>
                     </div>
                 </div>
             </div>
 
-            <div class="hud-group hud-right">
-                <div class="hud-chip score-chip">
-                    <span id="hud-score" class="mono">0</span>
-                    <span id="hud-mult" class="mult-badge">×1.0</span>
-                </div>
-                <button id="btn-autofire" class="icon-btn active" title="Toggle Auto-Fire">AUTO</button>
-                <button id="btn-mute" class="icon-btn" title="Mute Audio">🔊</button>
-                <button id="btn-pause" class="icon-btn" title="Pause (Esc)">⏸</button>
+            <div class="hud-actions">
+                <button class="icon-btn" id="btn-mute" title="Mute / Unmute" aria-label="Mute Audio">🔊</button>
+                <button class="icon-btn" id="btn-pause" title="Pause (Esc)" aria-label="Pause Game">⏸</button>
             </div>
         </div>
 
-        <div class="fever-strip">
-            <div class="fever-label" id="hud-fever-label">FEVER</div>
-            <div class="fever-track">
-                <div id="hud-fever-fill" class="fever-fill"></div>
+        <div id="boss-bar" class="boss-bar hidden">
+            <div class="boss-meta">
+                <span id="boss-name">CRIMSON WARDEN</span>
+                <span id="boss-phase">PHASE 1</span>
             </div>
-            <div id="hud-caliber-mini" class="caliber-mini">MK-I</div>
-        </div>
-
-        <div class="hud-bottom">
-            <div class="hud-controls-hint" id="hud-hint">WASD Move · Mouse Aim · SPACE Dash · Q Overdrive</div>
-            <div class="combat-abilities">
-                <button id="btn-dash" class="ability-btn dash-btn" type="button">
-                    <span class="ability-icon">»</span>
-                    <span class="ability-lbl">DASH</span>
-                    <span id="hud-dash-cd" class="ability-cd">RDY</span>
-                </button>
-                <button id="btn-overdrive" class="ability-btn bomb-btn" type="button">
-                    <span class="ability-icon">✦</span>
-                    <span class="ability-lbl">BOMB</span>
-                    <span id="hud-bomb-cnt" class="ability-cd">×1</span>
-                </button>
+            <div class="boss-track">
+                <div class="boss-fill" id="boss-fill"></div>
             </div>
         </div>
 
-        <div id="modal-pause" class="modal-backdrop hidden">
-            <div class="modal-card sm">
-                <h2>PAUSED</h2>
-                <p id="pause-wave-info" class="muted-sm">Act 1-1 · Vanguard Mk.I</p>
-                <div class="modal-stack">
-                    <button id="btn-resume" class="btn btn-cyan">▶ RESUME</button>
-                    <button id="btn-settings-pause" class="btn btn-ghost">☰ SETTINGS</button>
-                    <button id="btn-abandon" class="btn btn-danger">✕ SAVE &amp; MENU</button>
-                </div>
-            </div>
+        <div id="stance-hint" class="stance-hint hidden"></div>
+
+        <div id="dev-bar" class="dev-bar hidden">
+            <button class="dev-btn" id="dev-clear">DEV: CLEAR</button>
+            <button class="dev-btn" id="dev-lvl">DEV: LVL+</button>
+            <button class="dev-btn" id="dev-boss">DEV: BOSS 5</button>
         </div>
-    </section>
 
-    <!-- =================================================================== -->
-    <!-- 3. BETWEEN-WAVE 3×3 TACTICAL RIG & ARCHERO-2 DRAFT SCREEN           -->
-    <!-- =================================================================== -->
-    <section id="screen-rig" class="screen shop-screen" aria-label="3x3 Tactical Rig">
-        <div class="shop-shell">
-            <!-- STICKY HEADER -->
-            <header class="shop-header">
-                <div class="shop-title-wrap">
-                    <span id="rig-stage-badge" class="badge badge-cyan">WAVE 1-1 CLEAR</span>
-                    <span id="rig-stars" class="accent-gold mono">★★★</span>
-                    <span id="rig-hull" class="hull-pill">♥♥♥</span>
-                    <span id="rig-bombs" class="badge badge-gold">✦ ×1</span>
-                </div>
-                <div class="shop-header-actions">
-                    <button id="btn-rig-menu" class="icon-btn" title="Save &amp; Return to Title">⌂</button>
-                    <button id="btn-deploy" class="btn btn-mint btn-deploy">DEPLOY 1-2 →</button>
-                </div>
-            </header>
-
-            <!-- LIVE FIRING RANGE (Fires your real 3×3 Rig!) -->
-            <div class="range-card">
-                <canvas id="range-canvas" aria-label="Live Rig Firing Range"></canvas>
-                <div class="range-hud-top">
-                    <span id="range-caliber" class="caliber-pill">MK-I SCOUT CHASSIS</span>
-                    <span id="range-delta" class="delta-pill hidden">+0%</span>
-                </div>
-                <div class="range-hud-bottom">
-                    <div class="range-stat"><span class="lbl">EST. DPS</span><strong id="range-single" class="mono">0</strong></div>
-                    <div class="range-stat"><span class="lbl">SWARM DPS</span><strong id="range-swarm" class="mono">0</strong></div>
-                    <div class="range-stat"><span class="lbl">LIVE HIT</span><strong id="range-live" class="mono">0</strong></div>
-                    <div class="range-stat"><span class="lbl">PROJ/S</span><strong id="range-proj" class="mono">0</strong></div>
-                </div>
-            </div>
-
-            <!-- ARCHERO-2 3-CARD DRAFT PANEL (Shown until player picks 1 card!) -->
-            <div id="draft-panel" class="draft-panel">
-                <div class="section-head">
-                    <h3 id="draft-heading">CHOOSE 1 UPGRADE <span class="hint-inline">🔵 Gun · 🟢 Ship · 🟣 Aux · Act-gated rarities</span></h3>
-                    <span id="draft-act-tier" class="badge badge-cyan">ACT 1: FINE / RARE</span>
-                </div>
-                <div id="draft-cards" class="archero-grid"></div>
-            </div>
-
-            <!-- PENDING REPLACE BANNER (If picking a new card for a full row) -->
-            <div id="replace-banner" class="replace-banner hidden"></div>
-
-            <!-- THE 3×3 TACTICAL RIG GRID -->
-            <div class="rig-section">
-                <div class="section-head">
-                    <h3>3×3 TACTICAL RIG <span class="hint-inline">Tap 2 cells in a row (or drag) to swap &amp; align Vertical Tag Columns!</span></h3>
-                    <button id="btn-auto-align" class="btn btn-gold btn-sm" title="Auto-align all 216 column layouts for maximum synergies">✨ AUTO-ALIGN</button>
-                </div>
-
-                <!-- Column Role Header -->
-                <div class="col-headers">
-                    <div class="row-spacer"></div>
-                    <div class="col-hdr">COL 1 · BREECH <span>+15% Rate</span></div>
-                    <div class="col-hdr">COL 2 · CORE <span>+15% Crit/Sync</span></div>
-                    <div class="col-hdr">COL 3 · MUZZLE <span>+20% Power/AoE</span></div>
-                </div>
-
-                <div id="rig-grid" class="rig-grid"></div>
-
-                <!-- Active Vertical Column Resonances & Devil Curses -->
-                <div id="rig-synergies" class="synergy-strip"></div>
-            </div>
-
-            <!-- COMPACT NEXT WAVE INTEL -->
-            <div class="intel-bar">
-                <div class="intel-main">
-                    <span id="intel-detected" class="forecast-detected">ARCHITECT SCAN</span>
-                    <span id="intel-counter" class="intel-counter">INCOMING: WEAVERS + FLANKERS</span>
-                </div>
-                <div id="intel-badges" class="intel-badges"></div>
-            </div>
-        </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- 4. RANDOM SPECIAL EVENT MODAL (Devil / Angel / Valkyrie / Forge)    -->
-    <!-- =================================================================== -->
-    <div id="modal-event" class="modal-backdrop hidden">
-        <div id="event-card" class="modal-card wide event-card">
-            <div id="ev-eyebrow" class="eyebrow">SPECIAL ENCOUNTER</div>
-            <h2 id="ev-title">THE DEVIL APPEARS</h2>
-            <p id="ev-sub" class="muted-sm"></p>
-            <div id="ev-body" class="event-body"></div>
-        </div>
+        <div class="skill-strip" id="skill-strip" aria-label="Active Skills"></div>
     </div>
 
-    <!-- =================================================================== -->
-    <!-- 5. RUN RECAP MODAL                                                  -->
-    <!-- =================================================================== -->
-    <div id="modal-recap" class="modal-backdrop hidden">
-        <div class="modal-card wide">
-            <div id="recap-eyebrow" class="eyebrow">RUN COMPLETE</div>
-            <h2 id="recap-title">VICTORY — OMNIGON SHATTERED</h2>
-            <div id="recap-grid" class="recap-stars"></div>
-            <div id="recap-stats" class="recap-stats"></div>
-            <div class="recap-dps-wrap">
-                <div class="sub-label">DAMAGE BY RIG ROW (GUN · SHIP · AUX)</div>
-                <div id="recap-dps-bars" class="dps-bars"></div>
+    <!-- TITLE SCREEN OVERLAY -->
+    <div id="screen-title" class="overlay">
+        <div class="title-card">
+            <div class="title-kicker">15-ROOM STOP-TO-SHOOT ROGUELIKE</div>
+            <h1 class="game-logo">SHOOT BIG GUNS</h1>
+            <p class="title-sub">Move to dodge telegraphs &amp; use cover. <strong>Stop moving to snap-aim &amp; fire.</strong></p>
+
+            <div class="weapon-section-label">CHOOSE YOUR WEAPON</div>
+            <div class="weapon-grid" id="weapon-grid"></div>
+
+            <div class="title-cta-row">
+                <button class="btn-primary" id="btn-play">⚡ PLAY RUN</button>
+                <button class="btn-daily" id="btn-daily">★ DAILY #1</button>
             </div>
-            <div class="recap-actions">
-                <button id="btn-share-gun" class="btn btn-cyan">📋 COPY #GUN= 3×3 BLUEPRINT</button>
-                <button id="btn-endless" class="btn btn-gold hidden">🔥 OVERDRIVE ENDLESS (ACT 4+) →</button>
-                <button id="btn-recap-again" class="btn btn-mint">⚡ NEW RUN</button>
-                <button id="btn-recap-menu" class="btn btn-ghost">⌂ MENU</button>
+
+            <div class="title-footer">
+                <span class="ctrl-pill">WASD / Arrows / Drag Anywhere</span>
+                <div class="title-mini-btns">
+                    <button class="btn-ghost" id="btn-how">? Controls</button>
+                    <button class="btn-ghost" id="btn-title-settings">⚙ Settings</button>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- =================================================================== -->
-    <!-- 6. SHARED #GUN= BLUEPRINT SHOWCASE MODAL                            -->
-    <!-- =================================================================== -->
-    <div id="modal-blueprint" class="modal-backdrop hidden">
-        <div class="modal-card wide">
-            <div class="eyebrow accent-cyan">SHARED 3×3 RIG BLUEPRINT</div>
-            <h2 id="bp-title">LIVE TEST-FIRE SHOWCASE</h2>
-            <div class="bp-canvas-wrap">
-                <canvas id="bp-canvas"></canvas>
-                <div class="range-hud-top">
-                    <span id="bp-caliber" class="caliber-pill">MK-IV</span>
-                    <span id="bp-dps" class="badge badge-gold">0 DPS</span>
-                </div>
-            </div>
-            <div id="bp-slots" class="bp-grid-mini"></div>
-            <div class="recap-actions">
-                <button id="btn-bp-play" class="btn btn-mint">⚡ PLAY A RUN WITH THIS RIG</button>
-                <button id="btn-bp-close" class="btn btn-ghost">CLOSE TO MENU</button>
-            </div>
-        </div>
+    <!-- IN-ARENA POPUP MODAL (Level-Up, Valkyrie, Angel, Devil, Pause, Controls, Recap) -->
+    <div id="modal-overlay" class="overlay modal-dim hidden" role="dialog" aria-modal="true">
+        <div class="modal-box" id="modal-box"></div>
     </div>
 
-    <!-- =================================================================== -->
-    <!-- 7. FOUNDRY META-TREE MODAL                                          -->
-    <!-- =================================================================== -->
-    <div id="modal-foundry" class="modal-backdrop hidden">
-        <div class="modal-card wide">
-            <div class="modal-head-row">
-                <div>
-                    <div class="eyebrow accent-gold">FOUNDRY META-UPGRADES</div>
-                    <h2>SPEND &amp; REASSIGN COGS FREELY</h2>
-                </div>
-                <span id="foundry-cogs" class="cog-pill">⚙ 0 AVAILABLE</span>
-            </div>
-            <p class="muted-sm">Each rank costs 5 Cogs. Reset anytime for 100% free refund.</p>
-            <div id="foundry-list" class="foundry-list"></div>
-            <div class="recap-actions">
-                <button id="btn-foundry-reset" class="btn btn-danger">↺ RESET ALL COGS (FREE)</button>
-                <button id="btn-foundry-close" class="btn btn-cyan">DONE</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- =================================================================== -->
-    <!-- 8. HOW TO PLAY & SETTINGS MODALS                                    -->
-    <!-- =================================================================== -->
-    <div id="modal-howto" class="modal-backdrop hidden">
-        <div class="modal-card wide">
-            <div class="eyebrow accent-cyan">FIELD MANUAL</div>
-            <h2>HOW THE 3×3 TACTICAL RIG WORKS</h2>
-            <div class="howto-grid">
-                <div class="howto-box">
-                    <h4>1. THREE ROWS, ONE RIG</h4>
-                    <p><strong>🔵 Row 1 (GUN):</strong> Barrel, Flight &amp; On-Hit.<br><strong>🟢 Row 2 (SHIP):</strong> Movement, Recoil-Surf, Dash &amp; Body.<br><strong>🟣 Row 3 (AUX):</strong> Orbs, Strikes, Meteors, Drones &amp; Fields.</p>
-                </div>
-                <div class="howto-box">
-                    <h4>2. VERTICAL COLUMN LINKS (↑↓)</h4>
-                    <p>Line up <strong>2 matching Tags</strong> (⚡🔥❄🚀🌀) in the same Column to evolve (<strong>Super Bolt</strong>, <strong>Super Kinetic Surf</strong>, <strong>Magic Bridge</strong>). Match all <strong>3</strong> for an <strong>Overdrive Column</strong>! Tap <strong>✨ AUTO-ALIGN</strong> anytime.</p>
-                </div>
-                <div class="howto-box">
-                    <h4>3. ACT 1 → 2 → 3 POWER CURVE</h4>
-                    <p><strong>Act 1:</strong> Fine/Rare cards with real trade-offs.<br><strong>Act 2:</strong> Epic bridges unlock.<br><strong>Act 3:</strong> Legendary game-breakers (<em>Circle Web</em>, <em>Beam Strike</em>, <em>Super Meteor</em>, <em>Energy Beam</em>)!</p>
-                </div>
-                <div class="howto-box">
-                    <h4>4. RANDOM SPECIAL EVENTS</h4>
-                    <p>Watch for <strong>😈 Devil Deals</strong> (early Epic/Legendary for -1 Max Hull or an Enemy Curse), <strong>😇 Angels</strong> (Heal / Cleanse / Upgrade), <strong>⚔ Valkyries</strong>, and <strong>🔧 Overdrive Forges</strong>!</p>
-                </div>
-            </div>
-            <button id="btn-howto-close" class="btn btn-cyan full-w">GOT IT — LET'S SHOOT</button>
-        </div>
-    </div>
-
-    <div id="modal-settings" class="modal-backdrop hidden">
-        <div class="modal-card sm">
-            <h2>SETTINGS</h2>
-            <div class="setting-row">
-                <label for="set-volume">Audio Volume</label>
-                <input id="set-volume" type="range" min="0" max="100" value="55">
-            </div>
-            <div class="setting-row">
-                <label for="set-shake">Screen Shake</label>
-                <input id="set-shake" type="range" min="0" max="100" value="100">
-            </div>
-            <div class="setting-row">
-                <label for="set-bullet-alpha">Player Bullet Opacity</label>
-                <input id="set-bullet-alpha" type="range" min="35" max="100" value="100">
-            </div>
-            <div class="setting-row toggle-row">
-                <label for="set-autofire">Auto-Fire Enabled</label>
-                <input id="set-autofire" type="checkbox" checked>
-            </div>
-            <button id="btn-settings-close" class="btn btn-cyan full-w">SAVE &amp; CLOSE</button>
-        </div>
-    </div>
-
-    <script type="module" src="src/main.js?v=3.0.0"></script>
+    <script type="module" src="src/main.js?v=4.0.0"></script>
 </body>
 </html>
